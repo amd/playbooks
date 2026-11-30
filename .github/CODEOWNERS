@@ -1,35 +1,12 @@
 # CODEOWNERS is LAST-MATCH-WINS: for any file, the last matching line decides
 # the reviewers. Broad rules first, more specific overrides after.
 
-# Default: everything not matched below. Covers playbooks/, website/,
-# localized-playbooks/, assets/, root docs, issue forms, and this file.
+# Default: everything not matched below.
 * @adamlam2-amd @bconsolvo
 
-# CI: workflows, scripts, tests.
-/.github/workflows/ @adamlam2-amd @bconsolvo @saman-amd
-/.github/scripts/   @adamlam2-amd @bconsolvo @saman-amd
-/.github/tests/     @adamlam2-amd @bconsolvo @saman-amd
-test_*.py           @adamlam2-amd @bconsolvo @saman-amd
-
-# Machine translation: the pipeline and what it generates.
-/.github/workflows/translate-playbooks.yml     @bconsolvo @saman-amd
-/.github/scripts/translate_playbook.py         @bconsolvo @saman-amd
-/.github/scripts/summarize_translation_diff.py @bconsolvo @saman-amd
-/.github/scripts/glossary.json                 @bconsolvo @saman-amd
-/.github/scripts/disclaimers.json              @bconsolvo @saman-amd
-/auto-translations/                            @bconsolvo @saman-amd
-
-# Other content automation: these bots edit playbook metadata and issue forms,
-# not CI, so they go to the playbook owners.
-/.github/workflows/playbook-metadata.yml         @adamlam2-amd @bconsolvo
-/.github/workflows/regen-issue-template.yml      @adamlam2-amd @bconsolvo
-/.github/workflows/fetch-github-issues.yml       @adamlam2-amd @bconsolvo
-/.github/scripts/stamp_playbook_dates.py         @adamlam2-amd @bconsolvo
-/.github/scripts/mark_new_playbooks.py           @adamlam2-amd @bconsolvo
-/.github/scripts/gen_issue_template_playbooks.py @adamlam2-amd @bconsolvo
-/.github/scripts/fetch_github_issues.py          @adamlam2-amd @bconsolvo
-
-# OrchestrAI: @saman-amd only. LAST so it wins over every rule above,
-# including test_*.py (e.g. .github/tests/test_orchestrai_*.py) and
-# .github/orchestrai-config.yml.
-*orchestrai* @saman-amd
+# CI: workflows, scripts, tests, and OrchestrAI config.
+/.github/workflows/            @saman-amd
+/.github/scripts/              @saman-amd
+/.github/tests/                @saman-amd
+/.github/orchestrai-config.yml @saman-amd
+test_*.py                      @saman-amd
