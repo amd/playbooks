@@ -10,3 +10,10 @@
 /.github/tests/                @saman-amd
 /.github/orchestrai-config.yml @saman-amd
 test_*.py                      @saman-amd
+
+# Translation pipeline. Below the CI rules so it wins for these files.
+/.github/workflows/translate-playbooks.yml     @bconsolvo
+/.github/scripts/translate_playbook.py         @bconsolvo
+/.github/scripts/summarize_translation_diff.py @bconsolvo
+/.github/scripts/glossary.json                 @bconsolvo
+/.github/scripts/disclaimers.json              @bconsolvo
