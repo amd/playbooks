@@ -5,13 +5,11 @@
 # localized-playbooks/, assets/, root docs, issue forms, and this file.
 * @adamlam2-amd @bconsolvo
 
-# CI and OrchestrAI: @saman-amd only.
-/.github/workflows/            @saman-amd
-/.github/scripts/              @saman-amd
-/.github/tests/                @saman-amd
-/.github/orchestrai-config.yml @saman-amd
-test_*.py                      @saman-amd
-*orchestrai*                   @saman-amd
+# CI: workflows, scripts, tests.
+/.github/workflows/ @adamlam2-amd @bconsolvo @saman-amd
+/.github/scripts/   @adamlam2-amd @bconsolvo @saman-amd
+/.github/tests/     @adamlam2-amd @bconsolvo @saman-amd
+test_*.py           @adamlam2-amd @bconsolvo @saman-amd
 
 # Machine translation: the pipeline and what it generates.
 /.github/workflows/translate-playbooks.yml     @bconsolvo @saman-amd
@@ -30,3 +28,8 @@ test_*.py                      @saman-amd
 /.github/scripts/mark_new_playbooks.py           @adamlam2-amd @bconsolvo
 /.github/scripts/gen_issue_template_playbooks.py @adamlam2-amd @bconsolvo
 /.github/scripts/fetch_github_issues.py          @adamlam2-amd @bconsolvo
+
+# OrchestrAI: @saman-amd only. LAST so it wins over every rule above,
+# including test_*.py (e.g. .github/tests/test_orchestrai_*.py) and
+# .github/orchestrai-config.yml.
+*orchestrai* @saman-amd
