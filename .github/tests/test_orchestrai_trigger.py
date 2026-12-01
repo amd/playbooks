@@ -137,6 +137,13 @@ class ControlPlaneApi(unittest.TestCase):
         self.assertEqual(images, {"linux": "custom/debian-13-rex-a16-afo-v2-custom-test",
                                   "windows": "windows/windows-11-26300-9457-halo-zenith-v4-custom-test"})
 
+    def test_halo_box_windows_asks_for_the_zenith_image_and_halo_keeps_stock(self):
+        # The retail box ships Zenith Windows; plain halo runs the stock image.
+        images = load_config()["device_os_images"]
+        self.assertEqual(images["halo_box"],
+                         {"windows": "windows/windows-11-26300-9457-halo-zenith-v4-custom-test"})
+        self.assertNotIn("halo", images)
+
     def test_a_device_image_reaches_only_that_device_and_platform(self):
         cfg = dict(load_config(), device_os_images={"grgh": {"windows": "windows/custom-x"}})
         def sessions(arch, platform):

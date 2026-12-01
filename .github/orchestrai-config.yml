@@ -244,9 +244,15 @@ device_runs_as:
 # Rex A16 AFO image (v2: no suspend at the idle login screen), so each batch
 # asks for exactly its image and finds the machine already running it; change
 # these together with the machines' images.
+# halo_box is the retail Strix Halo box, which ships the Zenith Windows image, so
+# its Windows sessions ask for that image (installed on demand on a stock STX-H
+# machine). This applies to every playbook that tests halo_box on Windows;
+# today that is only zenith-getting-started. Plain halo keeps the stock image.
 device_os_images:
   grgh:
     linux: "custom/debian-13-rex-a16-afo-v2-custom-test"
+    windows: "windows/windows-11-26300-9457-halo-zenith-v4-custom-test"
+  halo_box:
     windows: "windows/windows-11-26300-9457-halo-zenith-v4-custom-test"
 
 # Additional (device, platforms) entries to test for a playbook, beyond what its
