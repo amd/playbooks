@@ -299,5 +299,160 @@ class LocalizedMetadataTest(unittest.TestCase):
                 rpt.load_merged_metadata("zh-CN", "supplemental", "pb", root)
 
 
+@unittest.skipUnless(shutil.which("git"), "git is not installed")
+class LocalizedOverlaySourcesTest(unittest.TestCase):
+    """A localized run copies the English playbook, never what English runs left in it.
+
+    English runs work in the playbook's own assets/ folder of the shared
+    checkout, so after one the folder holds its venv and its LlamaFactory
+    clone. The localized run on the same machine must start without them.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "repo"
+        self.english = self.root / "playbooks" / "supplemental" / "pb"
+        (self.english / "assets").mkdir(parents=True)
+        (self.english / "README.md").write_text("english", encoding="utf-8")
+        (self.english / "playbook.json").write_text("{}", encoding="utf-8")
+        (self.english / "assets" / "config.yaml").write_text("tracked", encoding="utf-8")
+        loc = self.root / "localized-playbooks" / "zh-CN" / "supplemental" / "pb"
+        loc.mkdir(parents=True)
+        (loc / "README.md").write_text("localized", encoding="utf-8")
+        self._git("init", "-q")
+        self._git("add", "-A")
+        self._git("-c", "user.name=t", "-c", "user.email=t@example.com",
+                  "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify",
+                  "-m", "init")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _git(self, *args):
+        env = {k: v for k, v in os.environ.items() if k not in rpt.GIT_LOCATION_ENV}
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True,
+                              capture_output=True, text=True, env=env).stdout
+
+    def _english_run_leftovers(self):
+        assets = self.english / "assets"
+        (assets / "LlamaFactory" / "src").mkdir(parents=True)
+        (assets / "LlamaFactory" / "src" / "train.py").write_text("x", encoding="utf-8")
+        (assets / "llamafactory-env" / "Scripts").mkdir(parents=True)
+        (assets / "llamafactory-env" / "pyvenv.cfg").write_text("home = x", encoding="utf-8")
+        (assets / "saves").mkdir()
+        (assets / "saves" / "adapter.bin").write_bytes(b"\0")
+
+    def _materialize(self):
+        dest = Path(tempfile.mkdtemp(dir=self._tmp.name, prefix="localized-playbook-"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            path = rpt.materialize_localized_playbook(
+                "zh-CN", "pb", dest, localized_only=False, repo_root=self.root)
+        return path, out.getvalue()
+
+    def test_english_leftovers_are_not_copied(self):
+        self._english_run_leftovers()
+        path, out = self._materialize()
+        self.assertFalse((path / "assets" / "LlamaFactory").exists())
+        self.assertFalse((path / "assets" / "llamafactory-env").exists())
+        self.assertFalse((path / "assets" / "saves").exists())
+        self.assertEqual((path / "assets" / "config.yaml").read_text(encoding="utf-8"), "tracked")
+        self.assertEqual((path / "playbook.json").read_text(encoding="utf-8"), "{}")
+        self.assertEqual((path / "README.md").read_text(encoding="utf-8"), "localized")
+        self.assertIn("LlamaFactory", out)
+
+    def test_english_leftovers_stay_where_they_are(self):
+        # Nothing of the English run is removed: it is the English checkout.
+        self._english_run_leftovers()
+        self._materialize()
+        self.assertTrue((self.english / "assets" / "LlamaFactory" / "src" / "train.py").is_file())
+        self.assertTrue((self.english / "assets" / "llamafactory-env" / "pyvenv.cfg").is_file())
+
+    def test_a_failed_english_run_does_not_reach_the_localized_run(self):
+        # A clone interrupted half way leaves a non-empty folder.
+        (self.english / "assets" / "LlamaFactory" / ".git").mkdir(parents=True)
+        path, _ = self._materialize()
+        self.assertFalse((path / "assets" / "LlamaFactory").exists())
+
+    def test_runner_patches_to_tracked_files_are_kept(self):
+        # setup-playbook rewrites README timeouts in place, without committing.
+        (self.english / "assets" / "config.yaml").write_text("patched", encoding="utf-8")
+        path, _ = self._materialize()
+        self.assertEqual((path / "assets" / "config.yaml").read_text(encoding="utf-8"), "patched")
+
+    def test_each_localized_run_starts_clean(self):
+        # localized -> localized: a run's own output stays in its temporary copy.
+        first, _ = self._materialize()
+        (first / "assets" / "LlamaFactory").mkdir()
+        self._english_run_leftovers()
+        second, _ = self._materialize()
+        self.assertFalse((second / "assets" / "LlamaFactory").exists())
+        self.assertNotEqual(first, second)
+
+    def test_localized_run_leaves_english_untouched(self):
+        # localized -> English: the localized copy never writes to the checkout.
+        path, _ = self._materialize()
+        (path / "assets" / "LlamaFactory").mkdir()
+        self.assertFalse((self.english / "assets" / "LlamaFactory").exists())
+        status = self._git("status", "--porcelain")
+        self.assertEqual(status, "")
+
+    def test_without_git_the_whole_folder_is_copied(self):
+        self._english_run_leftovers()
+        (self.root / ".git").rename(self.root / "not-a-git-dir")
+        path, out = self._materialize()
+        self.assertTrue((path / "assets" / "config.yaml").is_file())
+        self.assertTrue((path / "assets" / "LlamaFactory").is_dir())
+        # The leak is back in this case, so the log has to say so.
+        self.assertIn("Warning: git ls-files", out)
+        self.assertIn("copying all of it", out)
+
+    def test_safe_directory_names_the_path_as_given_and_resolved(self):
+        # git checks ownership against the work tree it finds from -C, which is
+        # not resolved; trusting only the resolved path misses it.
+        link = Path(self._tmp.name) / "link"
+        try:
+            link.symlink_to(self.root, target_is_directory=True)
+        except OSError:
+            self.skipTest("cannot create a directory symlink")
+        with mock.patch.object(rpt.subprocess, "run", wraps=subprocess.run) as run:
+            self.assertIn("supplemental/pb/README.md", rpt._git_paths(link / "playbooks", link))
+        argv = run.call_args.args[0]
+        self.assertIn(f"safe.directory={link.absolute().as_posix()}", argv)
+        self.assertIn(f"safe.directory={self.root.resolve().as_posix()}", argv)
+
+    def test_strict_overlay_copies_no_english_files(self):
+        dest = Path(tempfile.mkdtemp(dir=self._tmp.name))
+        path = rpt.materialize_localized_playbook(
+            "zh-CN", "pb", dest, localized_only=True, repo_root=self.root)
+        self.assertEqual(sorted(p.name for p in path.iterdir()), ["README.md"])
+
+    def test_inherited_git_location_is_ignored(self):
+        # Inside a git hook GIT_DIR names another repository (here: none).
+        self._english_run_leftovers()
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(self.root / "elsewhere"),
+                                                   "GIT_INDEX_FILE": "elsewhere"}):
+            path, _ = self._materialize()
+        self.assertFalse((path / "assets" / "LlamaFactory").exists())
+        self.assertEqual((path / "playbook.json").read_text(encoding="utf-8"), "{}")
+
+    def test_unprintable_leftover_name_does_not_fail_the_run(self):
+        # A name that is not UTF-8 decodes to lone surrogates; logging it is not fatal.
+        try:
+            with open(os.path.join(os.fsencode(self.english / "assets"), b"r\xe9sum\xe9.bin"), "wb") as f:
+                f.write(b"x")
+        except OSError:
+            self.skipTest("file system rejects non-UTF-8 names")
+        dest = Path(tempfile.mkdtemp(dir=self._tmp.name))
+        raw = io.BytesIO()
+        strict_stdout = io.TextIOWrapper(raw, encoding="utf-8", errors="strict")
+        with contextlib.redirect_stdout(strict_stdout):
+            path = rpt.materialize_localized_playbook(
+                "zh-CN", "pb", dest, localized_only=False, repo_root=self.root)
+            strict_stdout.flush()
+        self.assertIn(b"\\udce9", raw.getvalue())
+        self.assertEqual((path / "playbook.json").read_text(encoding="utf-8"), "{}")
+
+
 if __name__ == "__main__":
     unittest.main()

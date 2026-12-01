@@ -9,6 +9,12 @@
         "platform": "linux",
         "reason": "CVML support on Debian OS is planned for the ROCm 7.14 release"
       }
+    ],
+    "grgh": [
+      {
+        "platform": "linux",
+        "reason": "CVML support on Debian OS is planned for the ROCm 7.14 release"
+      }
     ]
   },
   "supported_platforms": {
@@ -34,7 +40,6 @@
       "windows"
     ],
     "grgh": [
-      "linux",
       "windows"
     ],
     "stx": [
