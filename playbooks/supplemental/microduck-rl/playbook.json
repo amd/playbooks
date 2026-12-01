@@ -30,6 +30,17 @@
       "linux"
     ]
   },
+  "published_platforms": {
+    "halo": [
+      "linux"
+    ],
+    "r9700": [
+      "linux"
+    ],
+    "w7900": [
+      "linux"
+    ]
+  },
   "difficulty": "beginner",
   "developed": true,
   "published": true,
