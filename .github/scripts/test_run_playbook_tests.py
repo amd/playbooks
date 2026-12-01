@@ -400,9 +400,26 @@ class LocalizedOverlaySourcesTest(unittest.TestCase):
     def test_without_git_the_whole_folder_is_copied(self):
         self._english_run_leftovers()
         (self.root / ".git").rename(self.root / "not-a-git-dir")
-        path, _ = self._materialize()
+        path, out = self._materialize()
         self.assertTrue((path / "assets" / "config.yaml").is_file())
         self.assertTrue((path / "assets" / "LlamaFactory").is_dir())
+        # The leak is back in this case, so the log has to say so.
+        self.assertIn("Warning: git ls-files", out)
+        self.assertIn("copying all of it", out)
+
+    def test_safe_directory_names_the_path_as_given_and_resolved(self):
+        # git checks ownership against the work tree it finds from -C, which is
+        # not resolved; trusting only the resolved path misses it.
+        link = Path(self._tmp.name) / "link"
+        try:
+            link.symlink_to(self.root, target_is_directory=True)
+        except OSError:
+            self.skipTest("cannot create a directory symlink")
+        with mock.patch.object(rpt.subprocess, "run", wraps=subprocess.run) as run:
+            self.assertIn("supplemental/pb/README.md", rpt._git_paths(link / "playbooks", link))
+        argv = run.call_args.args[0]
+        self.assertIn(f"safe.directory={link.absolute().as_posix()}", argv)
+        self.assertIn(f"safe.directory={self.root.resolve().as_posix()}", argv)
 
     def test_strict_overlay_copies_no_english_files(self):
         dest = Path(tempfile.mkdtemp(dir=self._tmp.name))

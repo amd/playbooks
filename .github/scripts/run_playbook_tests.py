@@ -339,21 +339,34 @@ def load_merged_metadata(locale: str, category: str, playbook_id: str, repo_root
 GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
 
 
+def _log(message: str) -> None:
+    """Print a log line; a name the console cannot show must not fail the run."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(message.encode(encoding, "backslashreplace").decode(encoding))
+
+
 def _git_paths(directory: Path, repo_root: Path, *args: str) -> Optional[list[str]]:
     """Paths ``git ls-files <args>`` lists under ``directory``, relative to it.
 
-    None when git cannot answer (no git, not a work tree, dubious ownership).
+    None when git cannot answer (no git, not a work tree, dubious ownership);
+    the reason is logged.
     """
     env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_ENV}
+    # git checks ownership against the work tree as it finds it from -C, which
+    # need not be the resolved path (a junction, subst drive or symlink in it).
+    safe = dict.fromkeys(p.as_posix() for p in (repo_root.absolute(), repo_root.resolve()))
+    safe_args = [arg for p in safe for arg in ("-c", f"safe.directory={p}")]
     try:
         proc = subprocess.run(
-            ["git", "-c", f"safe.directory={repo_root.resolve().as_posix()}",
-             "-C", str(directory), "ls-files", "-z", *args, "--", "."],
+            ["git", *safe_args, "-C", str(directory), "ls-files", "-z", *args, "--", "."],
             capture_output=True, timeout=120, check=False, env=env,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as error:
+        _log(f"Warning: git ls-files in {directory} failed: {error}")
         return None
     if proc.returncode != 0:
+        reason = proc.stderr.decode("utf-8", "replace").strip()[:500]
+        _log(f"Warning: git ls-files in {directory} exited {proc.returncode}: {reason}")
         return None
     return [p for p in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if p]
 
@@ -373,6 +386,8 @@ def copy_playbook_sources(source: Path, destination: Path, repo_root: Path) -> N
     """
     tracked = _git_paths(source, repo_root)
     if not tracked:
+        _log(f"Warning: git names no tracked files in {source}; copying all of it, "
+             "including anything earlier runs left there")
         shutil.copytree(source, destination, dirs_exist_ok=True)
         return
     for rel in tracked:
@@ -388,10 +403,7 @@ def copy_playbook_sources(source: Path, destination: Path, repo_root: Path) -> N
     if left:
         shown = ", ".join(p.rstrip("/") for p in left[:5])
         more = f" and {len(left) - 5} more" if len(left) > 5 else ""
-        message = f"Not copied from {source} (not tracked by git): {shown}{more}"
-        # Only a log line: a name the console cannot show must not fail the run.
-        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-        print(message.encode(encoding, "backslashreplace").decode(encoding))
+        _log(f"Not copied from {source} (not tracked by git): {shown}{more}")
 
 
 def materialize_localized_playbook(
