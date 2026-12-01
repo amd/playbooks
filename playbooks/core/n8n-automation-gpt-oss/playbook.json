@@ -154,8 +154,7 @@
     },
     "apu": {
       "linux": {
-        "n8n": "Latest",
-        "Podman": "Latest"
+        "n8n": "Latest"
       },
       "windows": {
         "n8n": "Latest",
@@ -164,8 +163,7 @@
     },
     "gpu": {
       "linux": {
-        "n8n": "Latest",
-        "Podman": "Latest"
+        "n8n": "Latest"
       },
       "windows": {
         "n8n": "Latest",

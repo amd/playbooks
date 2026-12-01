@@ -1,0 +1,60 @@
+{
+  "_comment": "AI Bundle (AMD Install Manager, Windows) validated software snapshot. The AI Bundle server mirrors these versions; 'Sync to recommended' installs them. One list for all AI Bundle platforms (Ryzen AI APUs and Radeon GPUs). Updated by the playbooks team each ROCm/PyTorch release cycle (~6 weeks) after Playbooks CI passes; snapshot_date is the ROCm/PyTorch release, update_date is when the AI Bundle team publishes it. Not read by the website, which shows what CI tests now (dependency-versions.json). Keys match dependencies/registry.json ids where one exists. version null = not pinned.",
+  "snapshot_date": "2026-11-18",
+  "update_date": "2026-11-23",
+  "rocm": "10.2",
+  "software": {
+    "comfyui": {
+      "name": "ComfyUI Desktop",
+      "version": "1.1.9",
+      "url": "https://download.comfy.org/windows/nsis/x64"
+    },
+    "lmstudio": {
+      "name": "LM Studio",
+      "version": "0.4.28",
+      "url": "https://installers.lmstudio.ai/win32/x64/0.4.28-1/LM-Studio-0.4.28-1-x64.exe"
+    },
+    "lemonade": {
+      "name": "Lemonade",
+      "version": "2026.46.2",
+      "url": "https://github.com/lemonade-sdk/lemonade/releases/download/v2026.46.2/lemonade.msi"
+    },
+    "ollama": {
+      "name": "Ollama",
+      "version": "0.40.16",
+      "url": "https://github.com/ollama/ollama/releases/download/v0.40.16/OllamaSetup.exe"
+    },
+    "vscode": {
+      "name": "Visual Studio Code",
+      "version": "1.146.0",
+      "url": "https://update.code.visualstudio.com/1.146.0/win32-x64-user/stable"
+    },
+    "git": {
+      "name": "Git",
+      "version": "2.56.1",
+      "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/Git-2.56.1-64-bit.exe"
+    },
+    "nodejs": {
+      "name": "Node.js",
+      "version": "26.13.1",
+      "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-x64.msi"
+    },
+    "python": {
+      "name": "Python",
+      "version": null,
+      "supported": ["3.13", "3.14"],
+      "url": "https://www.python.org/downloads/windows/"
+    },
+    "pytorch": {
+      "name": "PyTorch",
+      "version": "2.14",
+      "url": "https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html"
+    },
+    "driver": {
+      "name": "AMD Software: Adrenalin Edition",
+      "version": "26.11.1",
+      "url": "https://www.amd.com/en/support/download/drivers.html",
+      "release_notes": "https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-11-1.html"
+    }
+  }
+}

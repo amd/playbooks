@@ -132,12 +132,6 @@
     "optimization"
   ],
   "coverImage": "assets/cover.png",
-  "validatedVersions": {
-    "reference": {
-      "linux": {},
-      "windows": {}
-    }
-  },
   "authors": [
     {
       "name": "Satya Devineni",

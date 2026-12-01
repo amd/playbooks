@@ -259,15 +259,16 @@ export interface PlaybookMeta {
    * (reference / apu / gpu) then OS. Use for the playbook's hero app that isn't
    * captured by an @require tag (e.g. ds4, llama.cpp, the model) or to pin a
    * version different from the central value. Required, versionable deps
-   * (@require tags) get their versions from playbooks/dependency-versions.json;
-   * these overrides win on same-named keys. Example:
+   * (@require tags) get their versions from playbooks/dependency-versions.json
+   * (APU/GPU) and playbooks/halobox-versions.json (reference); these overrides
+   * win on same-named keys. Example:
    *   "validatedVersions": {
    *     "reference": { "windows": { "ComfyUI": "0.5.4", "PyTorch": "2.10" } }
    *   }
    */
   validatedVersions?: Partial<Record<DeviceCategory, Partial<Record<Platform, Record<string, string>>>>>;
 
-  /** Month/year this playbook was validated, e.g. "2026-07". Falls back to dependency-versions.json defaultDate. */
+  /** Month/year this playbook was validated, e.g. "2026-07". Falls back to the defaultDate of dependency-versions.json (or halobox-versions.json for reference devices). */
   validatedDate?: string;
 
   /**

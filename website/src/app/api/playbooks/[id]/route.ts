@@ -60,21 +60,51 @@ type DepVersionEntry =
 
 interface DepVersionsFile {
   defaultDate?: string;
+  /** Validated date for the reference (Halo Box) category, from halobox-versions.json. */
+  referenceDate?: string;
   deps?: Record<string, DepVersionEntry>;
 }
 
-/**
- * Loads the central dependency-version file (playbooks/dependency-versions.json).
- */
-function loadDepVersions(): DepVersionsFile | null {
-  const p = path.join(PLAYBOOKS_ROOT, "dependency-versions.json");
+// halobox-versions.json: one entry per dep, a string or per-OS {linux, windows}.
+interface HaloBoxVersionsFile {
+  defaultDate?: string;
+  deps?: Record<string, string | Partial<Record<Platform, string>>>;
+}
+
+function readJson<T>(file: string): T | null {
+  const p = path.join(PLAYBOOKS_ROOT, file);
   if (!fs.existsSync(p)) return null;
   try {
     return JSON.parse(fs.readFileSync(p, "utf-8"));
   } catch (error) {
-    console.error("Error loading dependency-versions.json:", error);
+    console.error(`Error loading ${file}:`, error);
     return null;
   }
+}
+
+/**
+ * Loads the dependency versions the website shows: playbooks/dependency-versions.json
+ * (APUs and GPUs, what CI tests) with playbooks/halobox-versions.json merged in as
+ * each dep's "reference" category. ai-bundle-versions.json is not read here.
+ */
+function loadDepVersions(): DepVersionsFile | null {
+  const general = readJson<DepVersionsFile>("dependency-versions.json");
+  const halobox = readJson<HaloBoxVersionsFile>("halobox-versions.json");
+  if (!general && !halobox) return null;
+
+  const deps: Record<string, DepVersionEntry> = {};
+  for (const [id, entry] of Object.entries(general?.deps ?? {})) {
+    deps[id] = typeof entry === "string" ? { default: entry } : { ...entry };
+  }
+  for (const [id, ref] of Object.entries(halobox?.deps ?? {})) {
+    const base = deps[id];
+    deps[id] = { ...(typeof base === "object" ? base : {}), reference: ref };
+  }
+  return {
+    defaultDate: general?.defaultDate ?? halobox?.defaultDate,
+    referenceDate: halobox?.defaultDate,
+    deps,
+  };
 }
 
 function resolveDepVersion(entry: DepVersionEntry | undefined, cat: DeviceCategory, os: Platform): string | undefined {
@@ -94,8 +124,9 @@ function resolveDepVersion(entry: DepVersionEntry | undefined, cat: DeviceCatego
  *
  * The software shown for a device+OS is the union of:
  *   1. the playbook's @require'd dependencies that are marked versionable in
- *      dependencies/registry.json, with versions resolved from the central
- *      dependency-versions.json for that device category + OS; and
+ *      dependencies/registry.json, with versions resolved from
+ *      dependency-versions.json (APU/GPU) or halobox-versions.json (reference)
+ *      for that device category + OS; and
  *   2. the playbook's own validatedVersions overrides in playbook.json (hero
  *      apps not captured by @require, or version pins) which win on same-named keys.
  *
@@ -137,13 +168,15 @@ function buildValidation(meta: PlaybookMeta, readmeRaw: string): PlaybookMeta["v
 
   const depFile = loadDepVersions();
   const deps = depFile?.deps ?? {};
-  const date = meta.validatedDate ?? depFile?.defaultDate;
 
   const result: Partial<Record<Device, Partial<Record<Platform, ValidationInfo>>>> = {};
 
   for (const [device, platforms] of Object.entries(meta.supported_platforms) as [Device, Platform[]][]) {
     if (!platforms) continue;
     const category = categoryForDevice(device);
+    const date = meta.validatedDate
+      ?? (category === "reference" ? depFile?.referenceDate : undefined)
+      ?? depFile?.defaultDate;
 
     const perPlatform: Partial<Record<Platform, ValidationInfo>> = {};
     for (const platform of platforms) {
@@ -606,8 +639,8 @@ function findPlaybook(
           }
 
           // Validated versions are resolved at request time: the playbook's
-          // @require'd versionable deps (versions from playbooks/dependency-versions.json)
-          // plus the playbook's own validatedVersions overrides.
+          // @require'd versionable deps (versions from playbooks/dependency-versions.json,
+          // Halo Box from halobox-versions.json) plus the playbook's validatedVersions overrides.
           const validation = buildValidation(meta, readmeRaw);
 
           const playbook: Playbook = {

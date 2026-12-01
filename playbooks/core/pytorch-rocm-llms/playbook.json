@@ -141,12 +141,6 @@
     "rx9070xt": 8,
     "r9700": 8
   },
-  "validatedVersions": {
-    "reference": {
-      "linux": {},
-      "windows": {}
-    }
-  },
   "primaryModel": {
     "halo_box": "GPT-OSS-20B",
     "halo": "GPT-OSS-20B",
