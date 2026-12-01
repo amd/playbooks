@@ -334,16 +334,22 @@ def load_merged_metadata(locale: str, category: str, playbook_id: str, repo_root
     return metadata
 
 
+# Set by git hooks and wrappers; any of them points git at another repository
+# or index than the one holding the directory it is asked about.
+GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
+
+
 def _git_paths(directory: Path, repo_root: Path, *args: str) -> Optional[list[str]]:
     """Paths ``git ls-files <args>`` lists under ``directory``, relative to it.
 
     None when git cannot answer (no git, not a work tree, dubious ownership).
     """
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_ENV}
     try:
         proc = subprocess.run(
             ["git", "-c", f"safe.directory={repo_root.resolve().as_posix()}",
              "-C", str(directory), "ls-files", "-z", *args, "--", "."],
-            capture_output=True, timeout=120, check=False,
+            capture_output=True, timeout=120, check=False, env=env,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -382,8 +388,10 @@ def copy_playbook_sources(source: Path, destination: Path, repo_root: Path) -> N
     if left:
         shown = ", ".join(p.rstrip("/") for p in left[:5])
         more = f" and {len(left) - 5} more" if len(left) > 5 else ""
-        print(f"Not copied from {source} (not tracked by git, e.g. left by an "
-              f"earlier run): {shown}{more}")
+        message = f"Not copied from {source} (not tracked by git): {shown}{more}"
+        # Only a log line: a name the console cannot show must not fail the run.
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        print(message.encode(encoding, "backslashreplace").decode(encoding))
 
 
 def materialize_localized_playbook(

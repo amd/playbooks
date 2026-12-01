@@ -322,14 +322,16 @@ class LocalizedOverlaySourcesTest(unittest.TestCase):
         self._git("init", "-q")
         self._git("add", "-A")
         self._git("-c", "user.name=t", "-c", "user.email=t@example.com",
-                  "commit", "-q", "-m", "init")
+                  "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify",
+                  "-m", "init")
 
     def tearDown(self):
         self._tmp.cleanup()
 
     def _git(self, *args):
-        subprocess.run(["git", "-C", str(self.root), *args], check=True,
-                       capture_output=True)
+        env = {k: v for k, v in os.environ.items() if k not in rpt.GIT_LOCATION_ENV}
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True,
+                              capture_output=True, text=True, env=env).stdout
 
     def _english_run_leftovers(self):
         assets = self.english / "assets"
@@ -392,8 +394,7 @@ class LocalizedOverlaySourcesTest(unittest.TestCase):
         path, _ = self._materialize()
         (path / "assets" / "LlamaFactory").mkdir()
         self.assertFalse((self.english / "assets" / "LlamaFactory").exists())
-        status = subprocess.run(["git", "-C", str(self.root), "status", "--porcelain"],
-                                check=True, capture_output=True, text=True).stdout
+        status = self._git("status", "--porcelain")
         self.assertEqual(status, "")
 
     def test_without_git_the_whole_folder_is_copied(self):
@@ -408,6 +409,32 @@ class LocalizedOverlaySourcesTest(unittest.TestCase):
         path = rpt.materialize_localized_playbook(
             "zh-CN", "pb", dest, localized_only=True, repo_root=self.root)
         self.assertEqual(sorted(p.name for p in path.iterdir()), ["README.md"])
+
+    def test_inherited_git_location_is_ignored(self):
+        # Inside a git hook GIT_DIR names another repository (here: none).
+        self._english_run_leftovers()
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(self.root / "elsewhere"),
+                                                   "GIT_INDEX_FILE": "elsewhere"}):
+            path, _ = self._materialize()
+        self.assertFalse((path / "assets" / "LlamaFactory").exists())
+        self.assertEqual((path / "playbook.json").read_text(encoding="utf-8"), "{}")
+
+    def test_unprintable_leftover_name_does_not_fail_the_run(self):
+        # A name that is not UTF-8 decodes to lone surrogates; logging it is not fatal.
+        try:
+            with open(os.path.join(os.fsencode(self.english / "assets"), b"r\xe9sum\xe9.bin"), "wb") as f:
+                f.write(b"x")
+        except OSError:
+            self.skipTest("file system rejects non-UTF-8 names")
+        dest = Path(tempfile.mkdtemp(dir=self._tmp.name))
+        raw = io.BytesIO()
+        strict_stdout = io.TextIOWrapper(raw, encoding="utf-8", errors="strict")
+        with contextlib.redirect_stdout(strict_stdout):
+            path = rpt.materialize_localized_playbook(
+                "zh-CN", "pb", dest, localized_only=False, repo_root=self.root)
+            strict_stdout.flush()
+        self.assertIn(b"\\udce9", raw.getvalue())
+        self.assertEqual((path / "playbook.json").read_text(encoding="utf-8"), "{}")
 
 
 if __name__ == "__main__":
