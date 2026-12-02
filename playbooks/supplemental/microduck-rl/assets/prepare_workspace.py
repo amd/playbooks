@@ -54,7 +54,10 @@ import importlib.metadata as md, json, re, sys
 names, prefixes = json.loads(sys.argv[1]), tuple(json.loads(sys.argv[2]))
 stack, seen = {}, set()
 for dist in md.distributions():
-    name = dist.metadata["Name"]
+    try:
+        name = dist.metadata["Name"]
+    except Exception:  # broken .dist-info: no METADATA, or no Name in it
+        continue
     if not name:
         continue
     key = re.sub(r"[-_.]+", "-", name).lower()
@@ -90,12 +93,13 @@ def inventory(python: Path) -> dict:
     return json.loads(output)
 
 
-def pip_install(python: Path, *args: str) -> None:
+def pip_install(python: Path, *args: str, hint: str = "") -> None:
     """Run pip install in ``python`` without changing its ROCm PyTorch stack.
 
     The installed stack is written to a constraints file, so pip either keeps
     it or stops with a conflict. It cannot swap torch for a PyPI wheel that
-    pulls in CUDA packages.
+    pulls in CUDA packages, nor add a PyPI torchvision, torchaudio or triton
+    built for CUDA next to it. ``hint`` is added to the message when pip fails.
     """
     before = inventory(python)
     if "torch" not in before["stack"]:
@@ -111,11 +115,7 @@ def pip_install(python: Path, *args: str) -> None:
             check=False,
         )
     if result.returncode != 0:
-        raise SystemExit(
-            "pip install failed; see its output above. If pip reports a conflict with "
-            "one of the kept packages, this interpreter's PyTorch does not fit UniLab "
-            "1.0 (torch>=2.8,<2.12): use the ROCm PyTorch container from the playbook."
-        )
+        raise SystemExit(f"pip install failed; see its output above. {hint}".rstrip())
 
     after = inventory(python)
     changed = [
@@ -123,14 +123,23 @@ def pip_install(python: Path, *args: str) -> None:
         for name, version in pins
         if after["stack"].get(name) != version
     ]
+    # A companion pip had to add (rsl-rl-lib needs torchvision) comes from
+    # PyPI, built for CUDA, so it is as bad as a replaced one.
+    added = [
+        f"{name} {version} added"
+        for name, version in sorted(after["stack"].items())
+        if name not in before["stack"]
+    ]
     cuda = [
         name
         for name in sorted(set(after["names"]) - set(before["names"]))
         if name.startswith(("nvidia-", "cuda-"))
     ]
-    if changed or cuda:
+    if changed or added or cuda:
         raise SystemExit(
-            "pip changed the ROCm PyTorch stack: " + "; ".join(changed + cuda)
+            "pip changed the ROCm PyTorch stack: " + "; ".join(changed + added + cuda)
+            + ". Install the missing ROCm builds first, or use the ROCm PyTorch "
+            "container from the playbook."
         )
 
 
@@ -206,11 +215,17 @@ def select_python() -> Path:
     if has_hip(sys.executable) and not is_system_python():
         return Path(sys.executable)
     venv_python = lab_paths.VENV_BIN / "python"
-    if not venv_python.is_file():
+    # A venv without pip is left behind when ensurepip is missing (Debian's
+    # python3-venv); rebuild it instead of running pip there.
+    has_pip = venv_python.is_file() and subprocess.run(
+        [str(venv_python), "-m", "pip", "--version"], capture_output=True, check=False
+    ).returncode == 0
+    if not has_pip:
         run(
             sys.executable,
             "-m",
             "venv",
+            "--clear",
             str(lab_paths.ASSETS / "microduck-venv"),
             "--system-site-packages",
         )
@@ -233,6 +248,9 @@ def main() -> None:
         "only-if-needed",
         "--no-cache-dir",
         *REQUIREMENTS,
+        hint="If pip reports a conflict with one of the kept packages, this "
+        "interpreter's PyTorch does not fit UniLab 1.0 (torch>=2.8,<2.12): use the "
+        "ROCm PyTorch container from the playbook.",
     )
 
     checkout(
