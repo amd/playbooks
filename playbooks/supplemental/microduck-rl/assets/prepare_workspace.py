@@ -13,6 +13,7 @@ replace that build with a CPU or CUDA wheel.
 
 import importlib
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -47,12 +48,11 @@ def run(*args: str) -> None:
 STACK_NAMES = ["torch", "torchvision", "torchaudio", "triton", "pytorch-triton-rocm"]
 STACK_PREFIXES = ["rocm", "amd-torch-"]
 
-# Run by the target interpreter: its ROCm stack ({name: version}) and the names
-# of every distribution it can import.
+# Run by the target interpreter: its ROCm stack, as {name: version}.
 INVENTORY = r"""
 import importlib.metadata as md, json, re, sys
 names, prefixes = json.loads(sys.argv[1]), tuple(json.loads(sys.argv[2]))
-stack, seen = {}, set()
+stack = {}
 for dist in md.distributions():
     try:
         name = dist.metadata["Name"]
@@ -61,10 +61,9 @@ for dist in md.distributions():
     if not name:
         continue
     key = re.sub(r"[-_.]+", "-", name).lower()
-    seen.add(key)
     if key in names or key.startswith(prefixes) or "rocm" in dist.version.partition("+")[2]:
         stack.setdefault(key, dist.version)
-json.dump({"stack": stack, "names": sorted(seen)}, sys.stdout)
+json.dump(stack, sys.stdout)
 """
 
 # Run by the target interpreter after installation: the torch the lab will
@@ -97,50 +96,56 @@ def pip_install(python: Path, *args: str, hint: str = "") -> None:
     """Run pip install in ``python`` without changing its ROCm PyTorch stack.
 
     The installed stack is written to a constraints file, so pip either keeps
-    it or stops with a conflict. It cannot swap torch for a PyPI wheel that
-    pulls in CUDA packages, nor add a PyPI torchvision, torchaudio or triton
-    built for CUDA next to it. ``hint`` is added to the message when pip fails.
+    it or stops with a conflict. That alone does not stop pip from adding a
+    PyPI torchvision built for CUDA (rsl-rl-lib needs one): its ``torch==2.x.y``
+    also matches ``2.x.y+rocm``. So pip first resolves with ``--dry-run``, and
+    nothing is installed if that would add a stack package or an
+    ``nvidia-*``/``cuda-*`` wheel. A check after the install would leave them
+    behind, and the next run would take them as part of the stack.
+    ``hint`` is added to the message when pip fails.
     """
     before = inventory(python)
-    if "torch" not in before["stack"]:
+    if "torch" not in before:
         raise SystemExit(f"pip cannot see the torch that {python} imports, so it could replace it.")
-    pins = sorted(before["stack"].items())
+    pins = sorted(before.items())
     kept = ", ".join(f"{n}=={v}" for n, v in pins)
     print("Keeping the ROCm PyTorch stack:", kept, flush=True)
+    failed = f"pip install failed; see its output above. {hint}".rstrip()
     with tempfile.TemporaryDirectory() as tmp:
         constraints = Path(tmp) / "rocm-stack.txt"
         constraints.write_text("".join(f"{n}=={v}\n" for n, v in pins), encoding="utf-8")
-        result = subprocess.run(
-            [str(python), "-m", "pip", "install", "--constraint", str(constraints), *args],
-            check=False,
-        )
-    if result.returncode != 0:
-        raise SystemExit(f"pip install failed; see its output above. {hint}".rstrip())
+        report = Path(tmp) / "plan.json"
+        install = [str(python), "-m", "pip", "install", "--constraint", str(constraints), *args]
+        dry_run = [*install, "--dry-run", "--report", str(report)]
+        if subprocess.run(dry_run, check=False).returncode != 0:
+            raise SystemExit(failed)
+        blocked = []
+        for item in json.loads(report.read_text(encoding="utf-8"))["install"]:
+            name = re.sub(r"[-_.]+", "-", item["metadata"]["name"]).lower()
+            version = item["metadata"]["version"]
+            if (
+                name in STACK_NAMES
+                or name.startswith((*STACK_PREFIXES, "nvidia-", "cuda-"))
+                or "rocm" in version.partition("+")[2]
+            ):
+                blocked.append(f"{name} {version}")
+        if blocked:
+            raise SystemExit(
+                "pip would add to or replace the ROCm PyTorch stack: " + ", ".join(blocked)
+                + ". Nothing was installed. Install the missing ROCm builds first, or use "
+                "the ROCm PyTorch container from the playbook."
+            )
+        if subprocess.run(install, check=False).returncode != 0:
+            raise SystemExit(failed)
 
     after = inventory(python)
     changed = [
-        f"{name} {version} -> {after['stack'].get(name, 'removed')}"
+        f"{name} {version} -> {after.get(name, 'removed')}"
         for name, version in pins
-        if after["stack"].get(name) != version
+        if after.get(name) != version
     ]
-    # A companion pip had to add (rsl-rl-lib needs torchvision) comes from
-    # PyPI, built for CUDA, so it is as bad as a replaced one.
-    added = [
-        f"{name} {version} added"
-        for name, version in sorted(after["stack"].items())
-        if name not in before["stack"]
-    ]
-    cuda = [
-        name
-        for name in sorted(set(after["names"]) - set(before["names"]))
-        if name.startswith(("nvidia-", "cuda-"))
-    ]
-    if changed or added or cuda:
-        raise SystemExit(
-            "pip changed the ROCm PyTorch stack: " + "; ".join(changed + added + cuda)
-            + ". Install the missing ROCm builds first, or use the ROCm PyTorch "
-            "container from the playbook."
-        )
+    if changed:
+        raise SystemExit("pip changed the ROCm PyTorch stack: " + "; ".join(changed) + ".")
 
 
 def is_system_python() -> bool:
@@ -221,14 +226,23 @@ def select_python() -> Path:
         [str(venv_python), "-m", "pip", "--version"], capture_output=True, check=False
     ).returncode == 0
     if not has_pip:
-        run(
-            sys.executable,
-            "-m",
-            "venv",
-            "--clear",
-            str(lab_paths.ASSETS / "microduck-venv"),
-            "--system-site-packages",
+        created = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "venv",
+                "--clear",
+                str(lab_paths.ASSETS / "microduck-venv"),
+                "--system-site-packages",
+            ],
+            check=False,
         )
+        if created.returncode != 0:
+            raise SystemExit(
+                f"{sys.executable} could not create microduck-venv (see above). On "
+                "Ubuntu or Debian install python3-venv (apt install python3-venv) and "
+                "rerun, or start the ROCm PyTorch container from this playbook."
+            )
     if has_hip(str(venv_python)):
         return venv_python
     raise SystemExit(
