@@ -193,6 +193,26 @@ class Selection(unittest.TestCase):
         self.assertEqual(len(self.select(changed(), base={"run_settings": {}})), 4)
         self.assertIn("Cannot apply the base revision's config", self.notices)
 
+    def test_what_a_pr_run_cannot_exercise_warns_and_runs_nothing(self):
+        for edit in ({"superset_tags": []}, {"playbook_repo": "https://github.com/amd/other"},
+                     {"run_settings": {**CFG["run_settings"], "default_machines_per_hw_group": 3}}):
+            self.assertEqual(self.select(changed(**edit)), [])
+            self.assertIn(f"Config change ({next(iter(edit))}", self.notices)
+
+    def test_a_value_the_repo_variables_override_is_no_change(self):
+        prov = copy.deepcopy(CFG["provisioning"])
+        prov["windows_driver"]["use"] = "internal"
+        with mock.patch.dict(os.environ, {"ORCHESTRAI_WINDOWS_DRIVER": "public"}):
+            self.assertEqual(self.select(changed(provisioning=prov)), [])
+
+    def test_a_playbook_that_cannot_be_built_is_left_out(self):
+        (self.repo.root / "playbooks" / "core" / "other" / "playbook.json").write_text("{")
+        head = changed(device_site_ids={"halo": ["maas-mkm-mnb"], "rx9070xt": ["maas-mkm-cs"]})
+        keys = self.select(head)
+        self.assertIn(("", "light", "linux", "rx9070xt"), keys)
+        self.assertNotIn("other", {k[1] for k in keys})
+        self.assertIn("Cannot build other", self.notices)
+
     def test_device_tags_come_from_the_repo_variable(self):
         tags = json.dumps({**CFG["device_to_tags"], "halo": ["tag_halo", "ram_64gb"]})
         with mock.patch.dict(os.environ, {"ORCHESTRAI_DEVICE_TAGS": tags}):

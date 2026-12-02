@@ -25,6 +25,14 @@ test such a change on hardware; this picks the entries to run for it.
   * The scripts (CONTROLLER_PATHS, minus NOT_CONTROLLER) and the workflow:
     every entry.
 
+Each entry runs as a batch of its own, so what depends on the playbooks a
+machine shares is not compared and only gets a warning (UNTESTED): how
+batches fold onto a capacity machine (superset_tags), the machines per batch,
+and playbook_repo, which a pull request's run replaces with its head. The
+extra_install_scripts of a playbook select its own entries, not the
+playbooks it shares a machine with in a full run. Values the repository
+variables override (apply_env_overrides) are compared as overridden.
+
 A change that reaches more than config_change_runs.max_entries entries runs a
 sample instead (sample()): one entry per OS and device family where it reaches
 every entry of that family, else one per device it reaches. A change to the
@@ -40,6 +48,7 @@ Annotations go to stderr.
 
 import argparse
 import contextlib
+import copy
 import fnmatch
 import io
 import json
@@ -72,6 +81,9 @@ NOT_CONTROLLER = frozenset({
 
 DEFAULT_MAX_ENTRIES = 8
 
+# Config a pull request's run cannot exercise: it is warned about, not run.
+UNTESTED = ("superset_tags", "run_settings.default_machines_per_hw_group", "playbook_repo")
+
 # Placeholder values for what a run gets from its event, not from the config,
 # so only the config differs between the two sides.
 PLACEHOLDERS = {"git_ref": "<ref>", "repo": "<repo>", "sha": "<sha>", "rocm_index_url": "<index>"}
@@ -96,8 +108,10 @@ def with_device_tags(cfg):
     """The config with the device -> broker tags the run uses. They are not
     committed (ORCHESTRAI_DEVICE_TAGS, as orchestrai_matrix.py reads it), and
     an entry whose device has none is left out of the matrix, so without them
-    every device known to the config stands in with its own name."""
-    cfg = dict(cfg)
+    every device known to the config stands in with its own name. The
+    repository variables that override the config (apply_env_overrides) are
+    applied, as orchestrai_trigger.py does."""
+    cfg = T.apply_env_overrides(copy.deepcopy(cfg))
     raw = os.environ.get("ORCHESTRAI_DEVICE_TAGS")
     if raw:
         try:
@@ -122,8 +136,9 @@ def flatten(value, prefix=""):
 
 def run_settings(batch, cfg):
     """What orchestrai_trigger.py would send for a batch of one entry."""
-    plan = T.make_plan(batch, PLACEHOLDERS["git_ref"], cfg,
-                       (cfg.get("run_settings") or {}).get("default_machines_per_hw_group", 1),
+    # One machine: orchestrai_trigger.py never asks for more than a batch has
+    # playbooks, so machines_per_hw_group is UNTESTED.
+    plan = T.make_plan(batch, PLACEHOLDERS["git_ref"], cfg, 1,
                        PLACEHOLDERS["repo"], PLACEHOLDERS["sha"], PLACEHOLDERS["rocm_index_url"])
     builds, missing = T.make_builds(batch, cfg)
     (group,) = plan["groups"]
@@ -136,25 +151,34 @@ def run_settings(batch, cfg):
     })
 
 
-def entry_runs(cfg, languages, root):
+def entry_runs(cfg, languages, root, skip_errors=False):
     """{key: (entry, settings)} for every entry the config runs, each built as
-    a batch of its own: what it shares a machine with is not the change."""
+    a batch of its own: what it shares a machine with is not the change.
+    skip_errors leaves out, with a warning, a playbook that cannot be built."""
     cfg = with_device_tags(cfg)
     out = {}
     for locale, playbooks in languages.items():
         for playbook in playbooks:
-            with contextlib.redirect_stderr(io.StringIO()):
-                matrix, batches = M.build([], cfg, languages={locale: [playbook]},
-                                          root=root, cover_localized=False)
-                for e in matrix:
-                    out[entry_key(e)] = (e, run_settings(batches[e["batch_id"]], cfg))
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    matrix, batches = M.build([], cfg, languages={locale: [playbook]},
+                                              root=root, cover_localized=False)
+                    runs = {entry_key(e): (e, run_settings(batches[e["batch_id"]], cfg))
+                            for e in matrix}
+            except Exception as exc:  # noqa: BLE001 - one bad playbook must not stop every PR
+                if not skip_errors:
+                    raise
+                annotate("warning", f"Cannot build {locale + '/' if locale else ''}{playbook} "
+                                    f"({type(exc).__name__}: {exc}); not selected for the config change")
+                continue
+            out.update(runs)
     return out
 
 
 def changed_entries(base_cfg, head_cfg, languages, root):
     """(head entries, keys of those that run differently with head_cfg).
     A base config that cannot be read or run reaches every entry."""
-    head = entry_runs(head_cfg, languages, root)
+    head = entry_runs(head_cfg, languages, root, skip_errors=True)
     try:
         if not isinstance(base_cfg, dict):
             raise ValueError("it is not a mapping")
@@ -215,8 +239,19 @@ def sample(selected, everything, cfg):
     return picked
 
 
+def config_value(cfg, path):
+    for key in path.split("."):
+        cfg = cfg.get(key) if isinstance(cfg, dict) else None
+    return cfg
+
+
 def select(base_cfg, head_cfg, languages, root, controller_changed=False):
     """Keys of the entries a pull request changing the config or the scripts runs."""
+    if isinstance(base_cfg, dict):
+        for path in UNTESTED:
+            if config_value(base_cfg, path) != config_value(head_cfg, path):
+                annotate("warning", f"Config change ({path}) is not tested: a pull request's "
+                                    f"run cannot exercise it; it takes effect on main's runs")
     head, changed = changed_entries(base_cfg, head_cfg, languages, root)
     if controller_changed:
         annotate("notice", "The OrchestrAI scripts or workflow changed; every entry may run differently")
@@ -271,8 +306,11 @@ def main():
         scripts = ["(unknown)"]
     for path in scripts:
         annotate("notice", f"Changed: {path}")
-    keys = select(base_config(args.base), head_cfg, languages, REPO_ROOT,
-                  controller_changed=bool(scripts))
+    base_cfg = base_config(args.base)
+    if not scripts and base_cfg == head_cfg:
+        print("[]")
+        return
+    keys = select(base_cfg, head_cfg, languages, REPO_ROOT, controller_changed=bool(scripts))
     print(json.dumps([list(k) for k in keys]))
 
 
