@@ -47,22 +47,29 @@ def run(*args: str) -> None:
 # anything else built for ROCm. pip may add packages around it, never replace it.
 STACK_NAMES = ["torch", "torchvision", "torchaudio", "triton", "pytorch-triton-rocm"]
 STACK_PREFIXES = ["rocm", "amd-torch-"]
+# CUDA runtime wheels that a CUDA torch pulls in. pip must never add them.
+CUDA_PREFIXES = ["nvidia-", "cuda-"]
+# nvidia-* packages that are not part of a CUDA runtime.
+NOT_CUDA_RUNTIME = {"nvidia-ml-py", "nvidia-ml-py3"}
+# pip 22.2 added the --dry-run and --report options pip_install uses.
+MIN_PIP = (22, 2)
 
-# Run by the target interpreter: its ROCm stack, as {name: version}.
+# Run by the target interpreter: its packages whose name or local version
+# matches, as {name: version}.
 INVENTORY = r"""
 import importlib.metadata as md, json, re, sys
 names, prefixes = json.loads(sys.argv[1]), tuple(json.loads(sys.argv[2]))
 stack = {}
 for dist in md.distributions():
     try:
-        name = dist.metadata["Name"]
+        name, version = dist.metadata["Name"], dist.version
     except Exception:  # broken .dist-info: no METADATA, or no Name in it
         continue
-    if not name:
+    if not name or not version:  # half-written .dist-info
         continue
     key = re.sub(r"[-_.]+", "-", name).lower()
-    if key in names or key.startswith(prefixes) or "rocm" in dist.version.partition("+")[2]:
-        stack.setdefault(key, dist.version)
+    if key in names or key.startswith(prefixes) or "rocm" in version.partition("+")[2]:
+        stack.setdefault(key, version)
 json.dump(stack, sys.stdout)
 """
 
@@ -85,11 +92,60 @@ print("GPU check passed on:", torch.cuda.get_device_name(0))
 
 
 def inventory(python: Path) -> dict:
+    """The stack and CUDA runtime packages ``python`` has, as {name: version}."""
     output = subprocess.check_output(
-        [str(python), "-c", INVENTORY, json.dumps(STACK_NAMES), json.dumps(STACK_PREFIXES)],
+        [
+            str(python),
+            "-c",
+            INVENTORY,
+            json.dumps(STACK_NAMES),
+            json.dumps(STACK_PREFIXES + CUDA_PREFIXES),
+        ],
         text=True,
     )
     return json.loads(output)
+
+
+def is_cuda_runtime(name: str) -> bool:
+    return name.startswith(tuple(CUDA_PREFIXES)) and name not in NOT_CUDA_RUNTIME
+
+
+def refused(name: str, version: str) -> bool:
+    """True for a package pip must not add: a CUDA runtime wheel, or a
+    torch/torchvision/torchaudio/triton that is not a ROCm build."""
+    rocm_build = (
+        "rocm" in name or name.startswith("amd-torch-") or "rocm" in version.partition("+")[2]
+    )
+    return is_cuda_runtime(name) or (name in STACK_NAMES and not rocm_build)
+
+
+def ensure_pip_report(python: Path) -> None:
+    """Make sure ``python`` has a pip with --dry-run and --report.
+
+    Debian's python3-venv on Ubuntu 22.04 gives a new venv pip 22.0.2. The
+    lab's own microduck-venv is upgraded; any other interpreter is left as
+    it is, and the script stops with what to do.
+    """
+    output = subprocess.run(
+        [str(python), "-c", "import pip; print(pip.__version__)"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    match = re.match(r"(\d+)\.(\d+)", output)
+    if match and tuple(map(int, match.groups())) >= MIN_PIP:
+        return
+    found = output or "none"
+    if python.parent != lab_paths.VENV_BIN:
+        raise SystemExit(
+            f"{python} has pip {found}; this script needs pip 22.2 or newer. "
+            f"Run {python} -m pip install --upgrade pip, or use the ROCm PyTorch "
+            "container from the playbook."
+        )
+    print(f"Upgrading pip {found} in microduck-venv.", flush=True)
+    upgrade = [str(python), "-m", "pip", "install", "--upgrade", "pip>=22.2"]
+    if subprocess.run(upgrade, check=False).returncode != 0:
+        raise SystemExit("Could not upgrade pip in microduck-venv; see pip's output above.")
 
 
 def pip_install(python: Path, *args: str, hint: str = "") -> None:
@@ -99,15 +155,18 @@ def pip_install(python: Path, *args: str, hint: str = "") -> None:
     it or stops with a conflict. That alone does not stop pip from adding a
     PyPI torchvision built for CUDA (rsl-rl-lib needs one): its ``torch==2.x.y``
     also matches ``2.x.y+rocm``. So pip first resolves with ``--dry-run``, and
-    nothing is installed if that would add a stack package or an
-    ``nvidia-*``/``cuda-*`` wheel. A check after the install would leave them
-    behind, and the next run would take them as part of the stack.
-    ``hint`` is added to the message when pip fails.
+    nothing is installed if that would add a stack package that is not a ROCm
+    build, or a CUDA runtime wheel (``nvidia-*``/``cuda-*``). A check after
+    the install would leave them behind, and the next run would take them as
+    part of the stack. After the install it checks again, in case the index
+    changed between the two runs. ``hint`` is added to the message when pip
+    fails.
     """
+    ensure_pip_report(python)
     before = inventory(python)
     if "torch" not in before:
         raise SystemExit(f"pip cannot see the torch that {python} imports, so it could replace it.")
-    pins = sorted(before.items())
+    pins = sorted((n, v) for n, v in before.items() if not is_cuda_runtime(n))
     kept = ", ".join(f"{n}=={v}" for n, v in pins)
     print("Keeping the ROCm PyTorch stack:", kept, flush=True)
     failed = f"pip install failed; see its output above. {hint}".rstrip()
@@ -123,15 +182,12 @@ def pip_install(python: Path, *args: str, hint: str = "") -> None:
         for item in json.loads(report.read_text(encoding="utf-8"))["install"]:
             name = re.sub(r"[-_.]+", "-", item["metadata"]["name"]).lower()
             version = item["metadata"]["version"]
-            if (
-                name in STACK_NAMES
-                or name.startswith((*STACK_PREFIXES, "nvidia-", "cuda-"))
-                or "rocm" in version.partition("+")[2]
-            ):
+            if refused(name, version):
                 blocked.append(f"{name} {version}")
         if blocked:
             raise SystemExit(
-                "pip would add to or replace the ROCm PyTorch stack: " + ", ".join(blocked)
+                "pip would add CUDA or non-ROCm builds to the ROCm PyTorch stack: "
+                + ", ".join(blocked)
                 + ". Nothing was installed. Install the missing ROCm builds first, or use "
                 "the ROCm PyTorch container from the playbook."
             )
@@ -143,6 +199,11 @@ def pip_install(python: Path, *args: str, hint: str = "") -> None:
         f"{name} {version} -> {after.get(name, 'removed')}"
         for name, version in pins
         if after.get(name) != version
+    ]
+    changed += [
+        f"added {name} {version}"
+        for name, version in sorted(after.items())
+        if name not in before and refused(name, version)
     ]
     if changed:
         raise SystemExit("pip changed the ROCm PyTorch stack: " + "; ".join(changed) + ".")
