@@ -43,7 +43,8 @@ Usage:
 
 Prints the selected entries as a sorted JSON list of [locale, playbook,
 platform, device] ("" = English), as build_test_matrix.py --keys does.
-Annotations go to stderr.
+Annotations go to stderr. Exits 1 when the change cannot build a playbook the
+base revision's config builds: main's runs of it would fail.
 """
 
 import argparse
@@ -151,12 +152,21 @@ def run_settings(batch, cfg):
     })
 
 
-def entry_runs(cfg, languages, root, skip_errors=False):
-    """{key: (entry, settings)} for every entry the config runs, each built as
-    a batch of its own: what it shares a machine with is not the change.
-    skip_errors leaves out, with a warning, a playbook that cannot be built."""
+class ConfigBreaksPlaybooks(Exception):
+    """The pull request's config or scripts cannot build playbooks the base
+    revision's config builds: main's runs of them would fail."""
+
+
+def playbook_label(locale, playbook):
+    return f"{locale + '/' if locale else ''}{playbook}"
+
+
+def entry_runs(cfg, languages, root):
+    """({key: (entry, settings)} for every entry the config runs, {(locale,
+    playbook): error} for the playbooks it cannot build). Each entry is built
+    as a batch of its own: what it shares a machine with is not the change."""
     cfg = with_device_tags(cfg)
-    out = {}
+    out, failed = {}, {}
     for locale, playbooks in languages.items():
         for playbook in playbooks:
             try:
@@ -165,32 +175,48 @@ def entry_runs(cfg, languages, root, skip_errors=False):
                                               root=root, cover_localized=False)
                     runs = {entry_key(e): (e, run_settings(batches[e["batch_id"]], cfg))
                             for e in matrix}
-            except Exception as exc:  # noqa: BLE001 - one bad playbook must not stop every PR
-                if not skip_errors:
-                    raise
-                annotate("warning", f"Cannot build {locale + '/' if locale else ''}{playbook} "
-                                    f"({type(exc).__name__}: {exc}); not selected for the config change")
+            except Exception as exc:  # noqa: BLE001 - the caller decides whose fault it is
+                failed[(locale, playbook)] = f"{type(exc).__name__}: {exc}"
                 continue
             out.update(runs)
-    return out
+    return out, failed
 
 
 def changed_entries(base_cfg, head_cfg, languages, root):
     """(head entries, keys of those that run differently with head_cfg).
-    A base config that cannot be read or run reaches every entry."""
-    head = entry_runs(head_cfg, languages, root, skip_errors=True)
+
+    A playbook neither config can build is broken on its own: it is left out,
+    with a warning. One only head_cfg cannot build is broken by the change:
+    ConfigBreaksPlaybooks. One only the base config cannot build runs. A base
+    config that cannot be read or run reaches every entry."""
+    head, head_failed = entry_runs(head_cfg, languages, root)
     try:
         if not isinstance(base_cfg, dict):
             raise ValueError("it is not a mapping")
-        base = entry_runs(base_cfg, languages, root)
+        base, base_failed = entry_runs(base_cfg, languages, root)
     except Exception as exc:  # noqa: BLE001 - any doubt runs everything
         annotate("warning", f"Cannot apply the base revision's config ({type(exc).__name__}: "
                             f"{exc}); every entry may run differently")
+        for (locale, playbook), error in sorted(head_failed.items()):
+            annotate("warning", f"Cannot build {playbook_label(locale, playbook)} ({error}); "
+                                f"not selected for the config change")
         return head, set(head)
+    broken = {pb: error for pb, error in head_failed.items() if pb not in base_failed}
+    if broken:
+        for (locale, playbook), error in sorted(broken.items()):
+            annotate("error", f"The change cannot build {playbook_label(locale, playbook)}, "
+                              f"which the base revision builds ({error})")
+        raise ConfigBreaksPlaybooks(", ".join(playbook_label(*pb) for pb in sorted(broken)))
+    for (locale, playbook), error in sorted(head_failed.items()):
+        annotate("warning", f"Cannot build {playbook_label(locale, playbook)} with either "
+                            f"revision's config ({error}); not selected for the config change")
     # One notice per difference, naming what differs and not its values: the
     # broker tags are not public.
     by_reason = {}
     for key, (_, settings) in head.items():
+        if (key[0], key[1]) in base_failed:
+            by_reason.setdefault("the base revision's config cannot build it", []).append(key)
+            continue
         if key not in base:
             by_reason.setdefault("new entry", []).append(key)
             continue
@@ -310,7 +336,10 @@ def main():
     if not scripts and base_cfg == head_cfg:
         print("[]")
         return
-    keys = select(base_cfg, head_cfg, languages, REPO_ROOT, controller_changed=bool(scripts))
+    try:
+        keys = select(base_cfg, head_cfg, languages, REPO_ROOT, controller_changed=bool(scripts))
+    except ConfigBreaksPlaybooks:
+        sys.exit(1)  # the ::error:: annotations name the playbooks and why
     print(json.dumps([list(k) for k in keys]))
 
 

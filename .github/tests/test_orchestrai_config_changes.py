@@ -190,8 +190,18 @@ class Selection(unittest.TestCase):
 
     def test_an_unreadable_base_config_samples_every_entry(self):
         self.assertEqual(len(self.select(changed(), base=None)), 4)
-        self.assertEqual(len(self.select(changed(), base={"run_settings": {}})), 4)
         self.assertIn("Cannot apply the base revision's config", self.notices)
+        self.assertEqual(len(self.select(changed(), base={"run_settings": {}})), 4)
+        self.assertIn("the base revision's config cannot build it", self.notices)
+
+    def test_a_config_that_breaks_playbooks_fails(self):
+        # make_plan needs every run setting: main's runs would fail.
+        head = changed(run_settings={"max_duration": 480})
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(C.ConfigBreaksPlaybooks):
+                C.select(CFG, head, self.languages, self.repo.root)
+        self.assertIn("The change cannot build light, which the base revision builds",
+                      err.getvalue())
 
     def test_what_a_pr_run_cannot_exercise_warns_and_runs_nothing(self):
         for edit in ({"superset_tags": []}, {"playbook_repo": "https://github.com/amd/other"},
@@ -208,10 +218,14 @@ class Selection(unittest.TestCase):
     def test_a_playbook_that_cannot_be_built_is_left_out(self):
         (self.repo.root / "playbooks" / "core" / "other" / "playbook.json").write_text("{")
         head = changed(device_site_ids={"halo": ["maas-mkm-mnb"], "rx9070xt": ["maas-mkm-cs"]})
-        keys = self.select(head)
-        self.assertIn(("", "light", "linux", "rx9070xt"), keys)
-        self.assertNotIn("other", {k[1] for k in keys})
-        self.assertIn("Cannot build other", self.notices)
+        # Only rx9070xt's sites change; the broken playbook must not turn
+        # that into "every entry" (and a sample on other devices).
+        self.assertEqual(self.select(head), [
+            ("", "heavy", "linux", "rx9070xt"), ("", "heavy", "windows", "rx9070xt"),
+            ("", "light", "linux", "rx9070xt"), ("", "light", "windows", "rx9070xt"),
+            ("zh-CN", "light", "linux", "rx9070xt"), ("zh-CN", "light", "windows", "rx9070xt")])
+        self.assertIn("Cannot build other with either revision's config", self.notices)
+        self.assertNotIn("Cannot apply the base revision's config", self.notices)
 
     def test_device_tags_come_from_the_repo_variable(self):
         tags = json.dumps({**CFG["device_to_tags"], "halo": ["tag_halo", "ram_64gb"]})
