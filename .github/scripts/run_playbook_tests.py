@@ -636,6 +636,49 @@ def resolve_setup(
     return setup_value
 
 
+def setup_device_scopes(content: str) -> dict[str, list[tuple[str, str]]]:
+    """Map each @setup id to the (platform, device) scopes that define it.
+
+    The @setup that activates an environment sits next to the test that
+    creates it, so its @device: scope is where that environment exists.
+    """
+    scopes: dict[str, list[tuple[str, str]]] = {}
+    for match in re.finditer(r"<!-- @setup:([^>]+) -->", content):
+        setup_id = parse_test_attributes(match.group(1)).get("id")
+        if setup_id:
+            scopes.setdefault(setup_id, []).append(
+                (_infer_platform(content, match.start()), _infer_device(content, match.start()))
+            )
+    return scopes
+
+
+def check_setup_in_scope(
+    test_id: str,
+    setup_id: Optional[str],
+    scopes: dict[str, list[tuple[str, str]]],
+    target_platform: str,
+    target_device: Optional[str],
+) -> None:
+    """Refuse a test whose @setup is defined for this platform but not this device.
+
+    Without this, the test resolves another device's setup command and fails
+    later with "No such file" because nothing created the environment here.
+    """
+    if not setup_id or not target_device or setup_id not in scopes:
+        return
+    defined = [d for p, d in scopes[setup_id] if p in ("all", target_platform)]
+    if not defined:
+        return  # resolve_setup already warns about a missing platform
+    if any(d == "all" or target_device in {x.strip() for x in d.split(",")} for d in defined):
+        return
+    raise ValueError(
+        f"Test '{test_id}' uses setup '{setup_id}', which this README defines on "
+        f"{target_platform} only for device(s) {'; '.join(sorted(set(defined)))}, "
+        f"not '{target_device}': the step that creates it is not selected for "
+        f"'{target_device}'. Add '{target_device}' to that @device: block."
+    )
+
+
 def extract_var_definitions(content: str) -> dict[str, dict[str, str]]:
     """Extract reusable @var definitions from README content.
 
@@ -912,6 +955,7 @@ def extract_tests(readme_path: Path, target_platform: str, target_device: Option
         print(
             f"Found {len(setup_defs)} setup definition(s): {', '.join(setup_defs.keys())}"
         )
+    setup_scopes = setup_device_scopes(content)
 
     # Parse reusable device-aware @var definitions
     var_defs = extract_var_definitions(content)
@@ -987,6 +1031,9 @@ def extract_tests(readme_path: Path, target_platform: str, target_device: Option
         # Resolve setup only for surviving tests, so we don't warn about setups
         # for tests that are filtered out on this platform (e.g. a Linux-only
         # setup referenced by a Linux test while building the Windows view).
+        check_setup_in_scope(
+            test.id, attrs.get("setup"), setup_scopes, target_platform, target_device
+        )
         test.setup = resolve_setup(attrs.get("setup"), setup_defs, target_platform)
         if test.setup and "\n" in test.setup.strip():
             raise ValueError(

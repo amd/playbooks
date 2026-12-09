@@ -15,6 +15,7 @@ platform/device filtering, so a filtered-out test never triggers the warning.
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -89,6 +90,110 @@ class SetupResolutionTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), \
                     self.assertRaisesRegex(ValueError, "deps-linux.*one line"):
                 rpt.extract_tests(readme, "linux")
+
+
+# activate-venv exists only where create-venv ran, so a device outside that
+# @device: block must not resolve it (zh-CN llama-factory on grgh).
+DEVICE_FIXTURE = """\
+<!-- @device:halo -->
+<!-- @test:id=create-venv timeout=60 -->
+```bash
+python3 -m venv env
+```
+<!-- @test:end -->
+<!-- @setup:id=activate-venv command="source env/bin/activate" -->
+<!-- @device:end -->
+<!-- @test:id=verify-env timeout=60 setup=activate-venv -->
+```bash
+python -c "import torch"
+```
+<!-- @test:end -->
+"""
+
+
+class SetupDeviceScopeTest(unittest.TestCase):
+    def _extract(self, device):
+        with tempfile.TemporaryDirectory() as d:
+            readme = Path(d) / "README.md"
+            readme.write_text(DEVICE_FIXTURE, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                return rpt.extract_tests(readme, "linux", device)
+
+    def test_device_with_the_setup_resolves_it(self):
+        tests = self._extract("halo")
+        self.assertEqual([t.id for t in tests], ["create-venv", "verify-env"])
+        self.assertEqual(tests[1].setup, "source env/bin/activate")
+
+    def test_device_without_the_setup_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "verify-env.*activate-venv.*'grgh'"):
+            self._extract("grgh")
+
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _cases():
+    """Yield (label, readme, metadata, locale, localized_only, english_readme)."""
+    for category in ("core", "supplemental"):
+        for pb in sorted((REPO / "playbooks" / category).iterdir()):
+            meta_file = pb / "playbook.json"
+            if (pb / "README.md").is_file() and meta_file.is_file():
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                yield f"{category}/{pb.name}", pb / "README.md", meta, "", True, None
+    for locale_dir in sorted((REPO / "localized-playbooks").iterdir()):
+        for category in ("core", "supplemental"):
+            base = locale_dir / category
+            for pb in sorted(base.iterdir()) if base.is_dir() else []:
+                if not (pb / "README.md").is_file():
+                    continue
+                meta = rpt.load_merged_metadata(locale_dir.name, category, pb.name, REPO)
+                english = REPO / "playbooks" / category / pb.name / "README.md"
+                yield (f"{locale_dir.name}/{category}/{pb.name}", pb / "README.md", meta,
+                       locale_dir.name, meta["localized_only"],
+                       None if meta["localized_only"] or not english.is_file() else english)
+
+
+def _select(readme, platform, device, locale="", localized_only=True):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return rpt.extract_tests(readme, platform, device, repo_root=REPO,
+                                 locale=locale, localized_only=localized_only)
+
+
+class RepoPlaybookSelectionTest(unittest.TestCase):
+    """Every playbook as CI selects it, for each tested device and platform."""
+
+    def test_every_selected_test_has_its_setup(self):
+        problems = []
+        for label, readme, meta, locale, localized_only, _ in _cases():
+            for device, platforms in meta.get("tested_platforms", {}).items():
+                for platform in platforms:
+                    try:
+                        _select(readme, platform, device, locale, localized_only)
+                    except ValueError as exc:
+                        problems.append(f"{label} {device}/{platform}: {exc}")
+        self.assertEqual(problems, [], "\n".join(problems))
+
+    def test_localized_overlay_selects_every_english_test(self):
+        # continue_on_error checks cannot fail a run, so a localized dependency
+        # that lags behind on one is not a selection defect.
+        problems = []
+        for label, readme, meta, locale, localized_only, english in _cases():
+            if english is None:
+                continue
+            for device, platforms in meta.get("tested_platforms", {}).items():
+                for platform in platforms:
+                    try:
+                        want = [t.id for t in _select(english, platform, device)
+                                if not t.continue_on_error]
+                        got = {t.id for t in _select(readme, platform, device,
+                                                     locale, localized_only)}
+                    except ValueError as exc:
+                        problems.append(f"{label} {device}/{platform}: {exc}")
+                        continue
+                    missing = [t for t in want if t not in got]
+                    if missing:
+                        problems.append(f"{label} {device}/{platform}: missing {missing}")
+        self.assertEqual(problems, [], "\n".join(problems))
 
 
 class TimeoutOutputTest(unittest.TestCase):

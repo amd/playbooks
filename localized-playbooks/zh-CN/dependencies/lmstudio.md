@@ -18,7 +18,7 @@ LM Studio 可以从 **AMD Ryzen™ AI Developer Center** 安装。进入 **Updat
 <!-- @device:end -->
 
 <!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
-1. 从这里下载安装程序：[https://lm-studio.ai/download](https://lm-studio.ai/download)
+1. 从这里下载安装程序：[https://lmstudio.ai/download](https://lmstudio.ai/download)
 2. 安装。
 <!-- @device:end -->
 
@@ -33,7 +33,7 @@ lms --help
 
 <!-- @os:linux -->
 > 注意：你可以选择安装 .deb 或 AppImage。
-1. 从这里下载 AppImage：[https://lm-studio.ai/download?os=linux](https://lm-studio.ai/download?os=linux)
+1. 从这里下载 AppImage：[https://lmstudio.ai/download?os=linux](https://lmstudio.ai/download?os=linux)
 2. 运行 `sudo apt install libfuse2`
 3. 运行 `cd ~/Downloads`
 4. 运行 `chmod +x LM-Studio-*.AppImage`

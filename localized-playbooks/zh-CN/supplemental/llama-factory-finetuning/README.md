@@ -57,6 +57,8 @@ SPDX-License-Identifier: MIT
 
 ## 安装软件先决条件
 
+<!-- @prereq:hf-models-qwen3-4b-instruct-2507 -->
+
 <!-- @os:linux -->
 <!-- @test:id=python-prereqs-check timeout=120 hidden=True -->
 ```bash
