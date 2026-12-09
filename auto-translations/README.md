@@ -54,8 +54,9 @@ playbook(s). If any `playbooks/dependencies/*.md` changed, it also retranslates
 the shared dependency content (used by the `@require`/`@setup` dropdowns).
 
 ### 3. Translate (prose only) on a self-hosted runner
-The job runs on a self-hosted runner labeled `translation` so it can reach the
-configured LLM API endpoint while the repository stays public. For each file,
+The job runs on a self-hosted runner from the OrchestrAI pool (the label in the
+`ORCHESTRAI_WAIT_RUNNER` repository variable) so it can reach the configured LLM
+API endpoint while the repository stays public. For each file,
 [`translate_playbook.py`](../.github/scripts/translate_playbook.py):
 1. **Masks** everything that must not change - fenced/inline code, the
    `@os`/`@device`/`@require`/`@setup`/`@test`/`@github-only` tags, Markdown
@@ -193,8 +194,8 @@ compatible LLM API you run.
 5. Second `POST` to the **judge model** with the source + translation to get the
    0-100 quality score, recorded in `translation_accuracy.json`.
 
-**Where it runs:** the script runs on a dedicated self-hosted runner (labeled
-`translation`) via [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
+**Where it runs:** the script runs on the OrchestrAI self-hosted runner pool
+(`ORCHESTRAI_WAIT_RUNNER`) via [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
 which reads the `LLM_*` values from repository **secrets** - fully automated, with
 no manual translation step. See the next section.
 
@@ -213,7 +214,7 @@ no manual translation step. See the next section.
 | `localized-playbooks/` override + region-only playbooks | Implemented |
 | GitHub Actions workflow: triggers, detect-changed, direct-push, zh-CN on push + all 30 locales on manual dispatch | Implemented |
 | Provider-agnostic client (Anthropic-style / OpenAI-compatible APIs) | Implemented |
-| **Dedicated self-hosted runner labeled `translation`** | Implemented |
+| **Self-hosted runner: OrchestrAI pool (`ORCHESTRAI_WAIT_RUNNER`)** | Implemented (moved from the retired `translation` runner, 2026-12) |
 | **`LLM_*` repository secrets set** | Implemented |
 | Website language selector for end users | Out of scope (website team) |
 
@@ -229,17 +230,15 @@ translated only by manually running the workflow.
 > for the quoted key if they've shifted.
 
 ### What the runner infrastructure needs to provide (CI / infra team)
-1. **Register a dedicated self-hosted runner** in
-   **Settings → Actions → Runners → New self-hosted runner** (or an org-level
-   runner group scoped to this repo). During registration, give it the
-   **`translation`** label so it matches the workflow's target (the `self-hosted`
-   label is applied automatically, so you don't need to add it):
+1. **The OrchestrAI runner pool must reach the LLM endpoint.** The job runs on
+   the same self-hosted runners as the OrchestrAI hardware tests:
    ```yaml
-   # .github/workflows/translate-playbooks.yml  (~line 45)
-   runs-on: translation
+   # .github/workflows/translate-playbooks.yml
+   runs-on: ${{ vars.ORCHESTRAI_WAIT_RUNNER }}
    ```
-   If you use a different label, change that `runs-on:` line to match (see
-   maintainer step 2).
+   Until 2026-11 it ran on a dedicated runner labeled `translation`. That runner
+   no longer exists, and a job whose label no runner carries queues silently
+   until it is cancelled, so check the run actually starts after any change.
 2. **A persistent, dedicated machine is fine here** - it does not need to be
    ephemeral. Persistent self-hosted runners are normally discouraged on public
    repos because untrusted fork PRs could run on them, but this workflow only
@@ -268,9 +267,9 @@ translated only by manually running the workflow.
 
    Get the actual endpoint URL, model names, and auth header from whoever
    operates the LLM API you're pointing at.
-2. **Confirm the runner label matches** the `runs-on:` line in
-   [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml)
-   (~line 45). If your runner uses a different label, edit that single line.
+2. **Check the runner end to end** after any change to it: run the workflow
+   manually with **dry_run** checked. The translated files come back as the
+   `translations-dry-run` artifact, and no branch or PR is touched.
 3. **Keep the trusted-event triggers as-is.** The `on:` block
    ([`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
    ~lines 15-22) fires only on `push` to `main` (`paths: ['playbooks/**']`) and
