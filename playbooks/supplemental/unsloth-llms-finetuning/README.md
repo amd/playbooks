@@ -199,7 +199,7 @@ print("PASS: ROCm-enabled PyTorch is visible")
 <!-- @os:linux -->
 <!-- @test:id=install-deps timeout=600 setup=activate-venv -->
 ```bash
-pip install "unsloth[amd] @ git+https://github.com/unslothai/unsloth.git"
+pip install "unsloth[amd]==2026.12.4" "unsloth_zoo==2026.12.3"
 ```
 <!-- @test:end -->
 <!-- @os:end -->
@@ -207,10 +207,12 @@ pip install "unsloth[amd] @ git+https://github.com/unslothai/unsloth.git"
 <!-- @os:windows -->
 <!-- @test:id=install-deps timeout=600 setup=activate-venv -->
 ```powershell
-pip install "unsloth[amd] @ git+https://github.com/unslothai/unsloth.git" triton-windows
+pip install "unsloth[amd]==2026.12.4" "unsloth_zoo==2026.12.3" triton-windows
 ```
 <!-- @test:end -->
 <!-- @os:end -->
+
+> **Note:** These versions are pinned: `unsloth_zoo` 2026.12.4 fails to load Gemma 4 on AMD GPUs (`'head_dim' is a per-layer attribute`), and newer `unsloth` releases require it.
 
 > **Note:** During import, Unsloth may probe optional `bitsandbytes` acceleration paths. On some ROCm versions, you may see a message such as `bitsandbytes library load error: Configured ROCm binary not found`. This playbook uses standard LoRA fine-tuning with `optim="adamw_torch"`, so we do not rely on the `bitsandbytes` optimizer or 4-bit QLoRA. This message can be safely ignored.
 
