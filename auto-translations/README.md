@@ -25,6 +25,7 @@ playbooks. Each `<locale>/` subtree mirrors the layout of the top-level
 flowchart TD
   PR["PR merged to main (changes under playbooks/**)"] --> WF["translate-playbooks.yml"]
   Dispatch["On-demand backfill (workflow_dispatch: playbook + locales)"] --> WF
+  Nightly["Nightly full zh-CN check (schedule)"] --> WF
   WF --> DETECT["Detect: which playbook(s) changed + did dependencies change?"]
   DETECT --> ENGINE["translate_playbook.py on a self-hosted runner"]
   ENGINE --> MASK["Mask code blocks, @-tags, links, image paths"]
@@ -42,6 +43,13 @@ The [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml)
 workflow runs when:
 - **A PR merges to `main`** touching `playbooks/**` (a new or edited playbook, or
   a changed shared dependency file). This is the maintenance path.
+- **Every night** (`schedule`, 03:17 UTC), over all playbooks and dependencies in
+  zh-CN. A push run translates only the playbooks its own push changed, and a
+  newer push cancels a running one, so a playbook merged just before another can
+  be skipped. The nightly run catches it. Files that are already current in
+  `translation_accuracy.json` are skipped, so a quiet night costs about a minute
+  of runner time. Repeated failures are added as comments on the open
+  "Automated translation failed" issue instead of opening a new issue each night.
 - **On-demand backfill** via *Run workflow* (`workflow_dispatch`) - optionally
   for one playbook, otherwise **all** playbooks; defaults to zh-CN. Pass a
   comma-separated `locales` list, or `all` for all 30 languages. This fires the same
@@ -242,7 +250,8 @@ translated only by manually running the workflow.
 2. **A persistent, dedicated machine is fine here** - it does not need to be
    ephemeral. Persistent self-hosted runners are normally discouraged on public
    repos because untrusted fork PRs could run on them, but this workflow only
-   triggers on trusted events (push to `main` + manual dispatch; never fork PRs -
+   triggers on trusted events (push to `main`, the nightly schedule, and manual
+   dispatch; never fork PRs -
    see maintainer step 3), so a dedicated always-on runner is safe.
 3. **Runner image prerequisites:** network egress to the configured LLM API
    endpoint (`LLM_BASE_URL`) plus `github.com`/PyPI, any required **TLS/proxy CA**
@@ -272,8 +281,8 @@ translated only by manually running the workflow.
    `translations-dry-run` artifact, and no branch or PR is touched.
 3. **Keep the trusted-event triggers as-is.** The `on:` block
    ([`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
-   ~lines 15-22) fires only on `push` to `main` (`paths: ['playbooks/**']`) and
-   `workflow_dispatch` (on-demand backfill). **Do NOT add a `pull_request`
+   fires only on `push` to `main` (`paths: ['playbooks/**']`), the nightly
+   `schedule` (which runs `main`), and `workflow_dispatch` (on-demand backfill). **Do NOT add a `pull_request`
    trigger** - that would let untrusted fork code run on the self-hosted runner.
 
 > [!NOTE]
