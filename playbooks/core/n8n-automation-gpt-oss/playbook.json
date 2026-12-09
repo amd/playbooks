@@ -2,6 +2,7 @@
   "id": "n8n-automation-gpt-oss",
   "title": "Automating Workflows with n8n and Local LLMs",
   "description": "Build an AI-powered news summarizer using n8n and Lemonade.",
+  "video": "https://youtu.be/B965jxZl2hc",
   "time": 45,
   "supported_platforms": {
     "halo_box": [
