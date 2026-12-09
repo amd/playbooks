@@ -1,0 +1,6 @@
+{
+  "id": "thenoise-image-edit",
+  "title": "使用 TheNoise 和 Flux.2 Klein 编辑图片",
+  "description": "使用 TheNoise 和 Flux.2 Klein 4B 模型，在 AMD ROCm™ 软件上通过文字指令编辑图像。",
+  "auto_translated": true
+}
