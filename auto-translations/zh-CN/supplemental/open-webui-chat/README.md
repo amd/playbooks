@@ -660,7 +660,8 @@ echo "OK: podman compose can parse compose.yml"
 <!-- @os:end -->
 
 > **提示**：Open WebUI 还在其 [GitHub](https://github.com/open-webui/open-webui) 上提供了其他安装选项。
-Open WebUI 服务器启动
+
+## 启动 Open WebUI 服务器
 
 <!-- @os:windows -->
 - 运行以下命令以启动 Open WebUI HTTP 服务器：

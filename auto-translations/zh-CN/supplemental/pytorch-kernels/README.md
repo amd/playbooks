@@ -181,7 +181,7 @@ kernel-env\Scripts\activate
 > **提示**：Windows 用户在运行某些 PowerShell 命令之前，可能需要修改 PowerShell 执行策略（例如将其设置为 RemoteSigned 或 Unrestricted）。
 
 <!-- @os:end -->
-# 安装基础依赖项
+### 安装基础依赖项
 
 <!-- @os:linux -->
 <!-- @device:halo_box -->
