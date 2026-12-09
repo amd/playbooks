@@ -6,13 +6,17 @@
 #
 # Runs each playbook on real AMD hardware through the OrchestrAI Control Plane.
 # Detect & Trigger starts one run per hardware batch with a GitHub OIDC token;
-# Wait for OrchestrAI waits for all of them on one runner, then each Test job
-# reads its batch's pipeline build and reports each playbook's result. Settings and access rules: .github/orchestrai-config.yml.
+# Each Test job then waits for its own batch's run, shows its progress live in
+# its log (orchestrai_follow.py), and reports each playbook's result from the
+# batch's pipeline build. Settings and access rules: .github/orchestrai-config.yml.
 #
 # - pull_request: the playbooks whose tests the PR changed (build_test_matrix.py),
 #   at the PR's head commit, on one device per family (APU, Radeon) and OS
 #   (pr_devices in orchestrai-config.yml); `!orc` on the PR tests every
-#   declared device. A newer push cancels the older run. Fork PRs get no
+#   declared device. A change to orchestrai-config.yml or the OrchestrAI
+#   scripts also runs the entries it makes run differently, with the PR's
+#   config and scripts (orchestrai_config_changes.py). A newer push cancels
+#   the older run. Fork PRs get no
 #   secrets or OIDC token, so they are not tested here; `!orc` refuses them too.
 # - schedule: every playbook, English and zh-CN. A playbook that fails opens a
 #   ci-test-failure issue (create_failure_issues.py).
@@ -24,12 +28,15 @@
 #   ORCHESTRAI_V2_PORTAL_URL, ORCHESTRAI_V2_WORKSPACE, and for ReportPortal
 #   reporting ORCHESTRAI_V2_RP_CREDENTIAL / ORCHESTRAI_V2_RP_PROJECT.
 #   ORCHESTRAI_WAIT_RUNNER: a self-hosted runner label that reaches OrchestrAI.
-#   Wait for OrchestrAI waits for every batch's machines and build (up to 16 h)
-#   and a Test job for one retry of its batch; GitHub-hosted runners stop a
-#   job at 6 h.
+#   Each Test job waits there for its batch's machines and build, and one retry
+#   (up to 24 h); GitHub-hosted runners stop a job at 6 h.
 # Optional repo variables: ORCHESTRAI_REPORTING (reportportal|api, for runs
 #                          without inputs; default reportportal)
 #                          ORCHESTRAI_CONTROL_RUNNER (default ubuntu-latest)
+#                          ORCHESTRAI_MAX_PARALLEL_BATCHES (default 8): how many
+#                          Test jobs of a scheduled, manual or !orc run hold a
+#                          wait runner at once (each run on its own); a pull
+#                          request's run may use up to 16
 # Required for Linux Radeon batches: ORCHESTRAI_LINUX_DRIVER_SOURCE points to
 # the approved amdgpu-install package held in repository configuration.
 # Required for ROCm Python dependencies: ORCHESTRAI_ROCM_MULTI_ARCH_INDEX_URL
@@ -92,8 +99,10 @@ on:
         description: 'amd/playbooks branch, tag or commit to test'
         type: string
         default: main
-  # Each push tests only the playbooks whose tests changed; a prose edit tests
-  # nothing. `!orc` on the PR (orchestrai-pr-command.yml) tests more on demand.
+  # Each push tests only the playbooks whose tests changed, and the entries a
+  # change to the OrchestrAI config or scripts makes run differently; a prose
+  # edit tests nothing. `!orc` on the PR (orchestrai-pr-command.yml) tests more
+  # on demand, with main's config and scripts.
   pull_request:
 
 permissions:
@@ -163,6 +172,17 @@ jobs:
           LOCALE_INPUT: ${{ inputs.locale }}
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ORCHESTRAI_DEVICE_TAGS: ${{ vars.ORCHESTRAI_DEVICE_TAGS }}
+          # The overrides the trigger applies (apply_env_overrides), so a config
+          # value they replace is not taken for a change.
+          ORCHESTRAI_THEROCK_URL: ${{ vars.ORCHESTRAI_THEROCK_URL }}
+          ORCHESTRAI_WINDOWS_THEROCK_URL: ${{ vars.ORCHESTRAI_WINDOWS_THEROCK_URL }}
+          ORCHESTRAI_LINUX_DRIVER_SOURCE: ${{ vars.ORCHESTRAI_LINUX_DRIVER_SOURCE }}
+          ORCHESTRAI_LINUX_DRIVER_SOURCES_JSON: ${{ vars.ORCHESTRAI_LINUX_DRIVER_SOURCES_JSON }}
+          ORCHESTRAI_RYZENAI_NPU_XRT_URL: ${{ secrets.ORCHESTRAI_RYZENAI_NPU_XRT_URL }}
+          ORCHESTRAI_WINDOWS_DRIVER_SOURCE: ${{ secrets.ORCHESTRAI_WINDOWS_DRIVER_SOURCE }}
+          ORCHESTRAI_WINDOWS_DRIVER: ${{ (inputs.windows_driver != 'default' && inputs.windows_driver) || vars.ORCHESTRAI_WINDOWS_DRIVER || '' }}
+          ORCHESTRAI_WINDOWS_DRIVER_URL: ${{ vars.ORCHESTRAI_WINDOWS_DRIVER_URL }}
         run: |
           # BOTH: test English and zh-CN together, as automated runs and a
           # manual run with locale "all" do; otherwise one language.
@@ -200,7 +220,10 @@ jobs:
             # branched off: a prose edit selects nothing, a change to a shared
             # dependency selects every playbook that uses it, and a change to the
             # test runner selects all (build_test_matrix.py). Commits main gained
-            # since are not the PR's. ONLY keeps the run to those entries.
+            # since are not the PR's. A change to orchestrai-config.yml or the
+            # OrchestrAI scripts adds the entries it makes run differently, each
+            # on its own device (KEEP), or a sample when it reaches many
+            # (orchestrai_config_changes.py). ONLY keeps the run to those entries.
             if ! BASE=$(git merge-base "$PR_BASE_SHA" HEAD); then
               echo "::error::cannot find where the PR branched off $PR_BASE_SHA"; exit 1
             fi
@@ -208,9 +231,10 @@ jobs:
               --keys --allow-empty --github-output /dev/null)
             LOCALIZED_KEYS=$(python3 .github/scripts/build_test_matrix.py --mode changed --base "$BASE" \
               --locale "$LOCALE" --keys --allow-empty --github-output /dev/null)
-            ENGLISH=$(jq -c '[.[][1]] | unique' <<< "$ENGLISH_KEYS")
-            LOCALIZED=$(jq -c '[.[][1]] | unique' <<< "$LOCALIZED_KEYS")
-            ONLY=$(jq -c -s 'add' <<< "$ENGLISH_KEYS $LOCALIZED_KEYS")
+            KEEP=$(python3 .github/scripts/orchestrai_config_changes.py --base "$BASE" --locale "$LOCALE")
+            ONLY=$(jq -c -s 'add | unique' <<< "$ENGLISH_KEYS $LOCALIZED_KEYS $KEEP")
+            ENGLISH=$(jq -c '[.[] | select(.[0] == "") | .[1]] | unique' <<< "$ONLY")
+            LOCALIZED=$(jq -c '[.[] | select(.[0] != "") | .[1]] | unique' <<< "$ONLY")
           else
             if [ "$BOTH" != true ] && [ -z "$LOCALE" ]; then
               ENGLISH=$(find playbooks/core playbooks/supplemental -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sed 's|playbooks/[^/]*/||' | sort -u | jq -R -s -c 'split("\n") | map(select(length > 0))')
@@ -227,6 +251,7 @@ jobs:
           echo "localized=${LOCALIZED:-[]}" >> "$GITHUB_OUTPUT"
           echo "locale=$LOCALE" >> "$GITHUB_OUTPUT"
           echo "only=${ONLY:-}" >> "$GITHUB_OUTPUT"
+          echo "keep=${KEEP:-}" >> "$GITHUB_OUTPUT"
 
       # The machines test playbook_repo@playbook_ref (orchestrai_trigger.py), and
       # a manual run may name another commit than this checkout. The localized
@@ -267,6 +292,7 @@ jobs:
           COVER_LOCALIZED: ${{ steps.tested.outputs.cover }}
           DEVICE_SCOPE: ${{ github.event_name == 'pull_request' && 'representative' || 'all' }}
           ONLY_ENTRIES: ${{ steps.detect.outputs.only }}
+          KEEP_ENTRIES: ${{ steps.detect.outputs.keep }}
           PLAYBOOKS: ${{ steps.detect.outputs.english }}
           LOCALE: ${{ steps.detect.outputs.locale }}
           LOCALIZED_PLAYBOOKS: ${{ steps.detect.outputs.localized }}
@@ -351,44 +377,14 @@ jobs:
           RUN_IDS=$(python3 -c 'import json,os; print(" ".join(json.loads(os.environ["RUN_ID_MAP"]).values()))') \
             python3 .github/scripts/orchestrai_trigger.py --cancel
 
-  # The wait runner pool (the only one that reaches OrchestrAI) runs a few jobs
-  # at once. A Test job per batch waiting there for its machine held a slot each
-  # for hours, and queued every other run behind them: a pull request behind the
-  # nightly. This one job waits for all of the run's batches, so the run holds
-  # one slot; the Test jobs then start with their builds finished and take
-  # seconds. It never fails the run: a Test job still waits for its own batch.
-  await-runs:
-    name: Wait for OrchestrAI
-    needs: detect-and-trigger
-    if: needs.detect-and-trigger.outputs.has_entries == 'true' && needs.detect-and-trigger.outputs.run_ids != ''
-    runs-on: ${{ vars.ORCHESTRAI_WAIT_RUNNER }}
-    permissions:
-      contents: read
-      id-token: write  # GitHub OIDC token: read the runs' status
-    # acquire_timeout 360 + max_duration 480 + 2 x 30 margin, plus overhead.
-    timeout-minutes: 960
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - name: Wait for every batch's run to end
-        continue-on-error: true
-        env:
-          RUN_ID_MAP: ${{ needs.detect-and-trigger.outputs.run_ids }}
-          ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
-          ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
-          ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
-          ORCHESTRAI_V2_WORKSPACE: ${{ vars.ORCHESTRAI_V2_WORKSPACE }}
-        run: python3 .github/scripts/orchestrai_trigger.py --await-runs
-
   test-batches:
     # One job per batch (not per playbook), its English and localized playbooks
     # together: it waits on the batch's build once and resolves each playbook
     # from it, so a full run needs ~1 runner per batch instead of one per
-    # playbook. It starts once Wait for OrchestrAI is done (or skipped, or gave
-    # up), so it normally finds its build finished.
+    # playbook. Each job waits for its own batch and prints its progress as it
+    # happens, so every batch shows in the graph and on the PR while it runs.
     name: "${{ matrix.label }} (${{ matrix.count }} playbooks)"
-    needs: [detect-and-trigger, await-runs]
+    needs: detect-and-trigger
     if: >-
       !cancelled() && needs.detect-and-trigger.result == 'success'
       && needs.detect-and-trigger.outputs.has_entries == 'true'
@@ -403,8 +399,23 @@ jobs:
     timeout-minutes: 1440
     # A batch with no required playbook shows its failures without failing the run.
     continue-on-error: ${{ toJson(matrix.required) == '[]' }}
+    # The Control Plane CI API, for every step that reads the batch's run.
+    env:
+      ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
+      ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
+      ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
+      ORCHESTRAI_V2_WORKSPACE: ${{ vars.ORCHESTRAI_V2_WORKSPACE }}
     strategy:
       fail-fast: false
+      # Every job holds a wait runner for its batch's whole run (hours). A pull
+      # request has a few batches (at most 16 at once); the nightly about 30, so
+      # it takes at most ORCHESTRAI_MAX_PARALLEL_BATCHES runners and leaves the
+      # rest of the pool to pull requests. The cap is per workflow run: two
+      # capped runs at once (the nightly and a manual run or !orc) can take the
+      # whole pool. A batch held back is still listed, Queued, and its
+      # OrchestrAI run is not delayed: Detect & Trigger started them all, so the
+      # job finds it further along (or done) when its turn comes.
+      max-parallel: ${{ github.event_name == 'pull_request' && 16 || fromJson(vars.ORCHESTRAI_MAX_PARALLEL_BATCHES || '8') }}
       matrix:
         include: ${{ fromJson(needs.detect-and-trigger.outputs.batch_matrix) }}
     steps:
@@ -422,10 +433,6 @@ jobs:
         env:
           RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
           BATCH_ID: ${{ matrix.batch_id }}
-          ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
-          ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
-          ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
-          ORCHESTRAI_V2_WORKSPACE: ${{ vars.ORCHESTRAI_V2_WORKSPACE }}
         run: python3 .github/scripts/orchestrai_trigger.py --await-build
 
       - name: Wait for OrchestrAI pipeline build
@@ -436,6 +443,11 @@ jobs:
           BATCH_ID: ${{ matrix.batch_id }}
           ORCHESTRAI_PIPELINE_USER: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
           ORCHESTRAI_PIPELINE_TOKEN: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
+          # The live progress follower (orchestrai_follow.py) also reads the run,
+          # and which playbooks the batch runs, to name its sessions.
+          RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
+          FOLLOW_PLAYBOOKS: ${{ toJson(matrix.playbooks) }}
+          FOLLOW_MACHINES_PER_HW_GROUP: ${{ github.event.inputs.machines_per_hw_group || '' }}
         run: bash .github/scripts/orchestrai_wait_build.sh
 
       # !cancelled(): a cancelled job must reach the cancel step below without
@@ -474,10 +486,6 @@ jobs:
           FIRST_WAIT: ${{ steps.wait.outcome }}
           FIRST_UNCONFIRMED: ${{ contains(fromJson(needs.detect-and-trigger.outputs.unconfirmed || '[]'), matrix.batch_id) }}
           RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
-          ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
-          ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
-          ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
-          ORCHESTRAI_V2_WORKSPACE: ${{ vars.ORCHESTRAI_V2_WORKSPACE }}
           # 1440 - a whole attempt (900) - time to resolve, upload and report.
           RETRY_START_LIMIT_MINUTES: 480
         run: |
@@ -563,10 +571,6 @@ jobs:
           ORCHESTRAI_V2_RP_CREDENTIAL: ${{ vars.ORCHESTRAI_V2_RP_CREDENTIAL }}
           ORCHESTRAI_V2_WINDOWS_IMAGE: ${{ vars.ORCHESTRAI_V2_WINDOWS_IMAGE }}
           ORCHESTRAI_V2_LINUX_IMAGE: ${{ vars.ORCHESTRAI_V2_LINUX_IMAGE }}
-          ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
-          ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
-          ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
-          ORCHESTRAI_V2_WORKSPACE: ${{ vars.ORCHESTRAI_V2_WORKSPACE }}
         run: |
           if [ -z "$ORCHESTRAI_PLAYBOOK_SHA" ]; then
             echo "::error::Detect & Trigger recorded no playbook commit; not retrying"; exit 1
@@ -582,10 +586,6 @@ jobs:
         env:
           RUN_ID: ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
           BATCH_ID: ${{ matrix.batch_id }}
-          ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
-          ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
-          ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
-          ORCHESTRAI_V2_WORKSPACE: ${{ vars.ORCHESTRAI_V2_WORKSPACE }}
         run: python3 .github/scripts/orchestrai_trigger.py --await-build
 
       - name: Wait for the retry's build
@@ -597,6 +597,11 @@ jobs:
           BATCH_ID: ${{ matrix.batch_id }}
           ORCHESTRAI_PIPELINE_USER: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
           ORCHESTRAI_PIPELINE_TOKEN: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
+          # The live progress follower (orchestrai_follow.py) also reads the run,
+          # and which playbooks the batch runs, to name its sessions.
+          RUN_ID: ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
+          FOLLOW_PLAYBOOKS: ${{ steps.pick.outputs.playbooks }}
+          FOLLOW_MACHINES_PER_HW_GROUP: ${{ github.event.inputs.machines_per_hw_group || '' }}
         run: bash .github/scripts/orchestrai_wait_build.sh
 
       - name: Resolve the retried playbooks
@@ -642,10 +647,6 @@ jobs:
         timeout-minutes: 5
         env:
           RUN_IDS: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }} ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
-          ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
-          ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
-          ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
-          ORCHESTRAI_V2_WORKSPACE: ${{ vars.ORCHESTRAI_V2_WORKSPACE }}
         run: python3 .github/scripts/orchestrai_trigger.py --cancel
 
       # So is a retry whose build was not seen to finish (it started no build
@@ -656,10 +657,6 @@ jobs:
         timeout-minutes: 5
         env:
           RUN_IDS: ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
-          ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
-          ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
-          ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
-          ORCHESTRAI_V2_WORKSPACE: ${{ vars.ORCHESTRAI_V2_WORKSPACE }}
         run: python3 .github/scripts/orchestrai_trigger.py --cancel
 
       - name: Batch result
