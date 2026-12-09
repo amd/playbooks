@@ -17,7 +17,7 @@ LM Studio 可以从 **AMD Ryzen™ AI Developer Center** 安装。进入 **Updat
 </p>
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 1. 从这里下载安装程序：[https://lm-studio.ai/download](https://lm-studio.ai/download)
 2. 安装。
 <!-- @device:end -->

@@ -2,6 +2,7 @@
   "id": "lmstudio-rocm-llms",
   "title": "Running and Serving LLMs with LM Studio",
   "description": "Set up LM Studio and LM Studio Server to run and serve large language models locally.",
+  "video": "https://youtu.be/CRBqJiC3QU0",
   "time": 30,
   "supported_platforms": {
     "halo_box": [
