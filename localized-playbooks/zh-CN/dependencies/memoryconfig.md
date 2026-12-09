@@ -16,7 +16,7 @@ SPDX-License-Identifier: MIT
 
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk -->
+<!-- @device:halo,grgh,stx,krk -->
 
 要更改专用 GPU 内存值，请打开 **AMD Software: Adrenalin Edition™**，并导航到 **Performance → Tuning → AMD Variable Graphics Memory**。重启后更改才会生效。
 
@@ -42,7 +42,7 @@ SPDX-License-Identifier: MIT
 
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk -->
+<!-- @device:halo,grgh,stx,krk -->
 
 通过更改内核的转换表管理器（Translation Table Manager，TTM）页面设置来增加共享内存池。AMD 建议在 BIOS 中将最小专用 VRAM 设置为（0.5 GB），以便最大数量可用作共享内存。
 
