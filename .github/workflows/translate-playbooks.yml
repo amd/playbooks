@@ -10,7 +10,11 @@ name: Translate Playbooks
 # modified here. Translations are never tested by CI.
 #
 # Runs on a self-hosted runner so the translation step can reach the configured
-# LLM API endpoint while the repository itself stays public.
+# LLM API endpoint while the repository itself stays public: the OrchestrAI
+# runner pool, the label in the ORCHESTRAI_WAIT_RUNNER variable. The dedicated
+# `translation` runner this used to require is gone; with no runner carrying
+# that label every run sat queued until the next push cancelled it, from
+# 2026-11-20 on.
 
 on:
   # Maintenance mode: retranslate a playbook once its English source lands on main.
@@ -33,6 +37,11 @@ on:
         required: false
         default: 'zh-CN'
         type: string
+      dry_run:
+        description: 'Translate but do not push or open a PR; the results are uploaded as a run artifact'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -77,7 +86,7 @@ jobs:
   translate:
     name: Translate playbooks
     needs: find-pr
-    runs-on: translation
+    runs-on: ${{ vars.ORCHESTRAI_WAIT_RUNNER }}
     # Bound the job so a hung translate step (e.g. an unresponsive LLM endpoint)
     # cannot run for hours holding the concurrency slot. On timeout the job
     # fails, which fires the "Open issue on translation failure" step in the
@@ -128,6 +137,9 @@ jobs:
         # are not retranslated. The lease pins the branch tip seen here so the push
         # below cannot overwrite a commit someone adds to the PR mid-run.
         id: carry
+        # A dry run starts from the dispatched ref alone, so its artifact holds only
+        # what this run translated.
+        if: github.event.inputs.dry_run != 'true'
         shell: bash
         env:
           PR: ${{ needs.find-pr.outputs.pr }}
@@ -225,6 +237,23 @@ jobs:
             python .github/scripts/translate_playbook.py $DEPS_FLAG --locales "$L" --jobs "$JOBS"
           fi
 
+      - name: Collect translations (dry run)
+        # Dry run: hand back just the files this run changed, and stop there.
+        if: always() && github.event.inputs.dry_run == 'true' && steps.translate.outcome != 'skipped'
+        shell: bash
+        run: |
+          mkdir -p dry-run
+          git status --porcelain --untracked-files=all auto-translations | sed 's/^...//'             | while read -r f; do [ -f "$f" ] && mkdir -p "dry-run/$(dirname "$f")" && cp "$f" "dry-run/$f"; done
+          echo "Files in the artifact:"; (cd dry-run && find . -type f | sort)
+
+      - name: Store the dry-run artifact
+        if: always() && github.event.inputs.dry_run == 'true' && steps.translate.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: translations-dry-run
+          path: dry-run/
+          if-no-files-found: warn
+
       - name: Commit and push the translation branch
         # main is a protected branch (changes must go through a PR), so the bot
         # cannot push to main directly. Push the results to a side branch here
@@ -238,7 +267,7 @@ jobs:
         # conflict-free; the lease makes the push fail instead of dropping a commit
         # pushed to the branch since the carry-over step read it.
         id: push
-        if: always() && steps.carry.outcome == 'success' && steps.detect.outputs.playbooks != ''
+        if: always() && steps.carry.outcome == 'success' && steps.detect.outputs.playbooks != '' && github.event.inputs.dry_run != 'true'
         shell: bash
         env:
           LEASE: ${{ steps.carry.outputs.lease }}
@@ -367,7 +396,7 @@ jobs:
             || echo "::warning::Could not add reviewer; PR $PR_URL is open with an @-mention."
 
       - name: Open issue on translation failure
-        if: needs.translate.result == 'failure'
+        if: needs.translate.result == 'failure' && github.event.inputs.dry_run != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
