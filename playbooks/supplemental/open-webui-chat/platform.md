@@ -30,7 +30,7 @@ Check model availability:
 
 | Capability | Model ID | Notes |
 |---|----|-----|
-| LLM (Text input → Text output) | `Qwen3-4B-Hybrid` (or similar) | Any Lemonade LLM model for chat, text completion, coding, or reasoning |
+| LLM (Text input → Text output) | `Qwen3-4B-NPU` (or similar) | Any Lemonade LLM model for chat, text completion, coding, or reasoning |
 | VLM (Image → Text) | `Qwen3.5-4B-GGUF` (or any model in the **Vision** category) | Any multimodal/vision-capable model that can take images as part of their input |
 | Image Generation (Text → Image) | `SDXL-Turbo` (or any model in the **Image** category) | Any Stable Diffusion model that generates images for a text prompt |
 | Audio (Speech → Text) | `Whisper-Large-v3` (or any model in the **Audio** category) | Any ASR model that converts audio into text |
