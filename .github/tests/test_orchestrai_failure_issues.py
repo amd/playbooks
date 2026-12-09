@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: MIT
 """
 Tests for create_failure_issues.py: which OrchestrAI results open an issue, its
-title, and that a failure already reported gets a comment instead of a duplicate.
+title (one per playbook), and that a failure already reported gets a comment instead of a duplicate.
 
 Usage:
     python3 .github/tests/test_orchestrai_failure_issues.py
@@ -60,17 +60,17 @@ class FailedRows(Results):
     def test_each_failure_carries_its_test_counts(self):
         self.batch("batch-results-1-windows-stx", [row("b", "FAILED", arch="stx", platform="windows")],
                    {"b": {"total_tests": 5, "passed": 3, "failed": 2, "skipped": 0}})
-        (failure,) = cfi.failed_rows(self.root)
-        body = cfi.render_body(failure, "amd/playbooks", "https://github/run", "abc123")
-        self.assertIn("3 passed, 2 failed, 0 skipped", body)
+        failures = cfi.failed_rows(self.root)
+        body = cfi.render_body("b", failures, "amd/playbooks", "https://github/run", "abc123")
+        self.assertIn("`b` failed in the nightly OrchestrAI run on 1 system.", body)
+        self.assertIn("| stx (windows) | FAILED | 3 passed, 2 failed, 0 skipped |", body)
         self.assertIn("gh workflow run test-playbooks-orchestrai.yml --repo amd/playbooks "
                       "-f playbook_id=b -f device=stx -f platform=windows", body)
-        self.assertIn("`!orc b device=stx platform=windows`", body)
 
     def test_a_localized_failure_is_run_again_in_its_locale(self):
-        body = cfi.render_body(row("zh-CN/f", "FAILED"), "amd/playbooks", "", "")
+        body = cfi.render_body("f", [row("zh-CN/f", "FAILED")], "amd/playbooks", "", "")
+        self.assertIn("| zh-CN: halo (linux) |", body)
         self.assertIn("-f playbook_id=f -f device=halo -f platform=linux -f locale=zh-CN", body)
-        self.assertIn("`!orc f device=halo platform=linux locale=zh-CN`", body)
 
     def test_an_unreadable_batch_is_skipped(self):
         (self.root / "x").mkdir()
@@ -81,28 +81,39 @@ class FailedRows(Results):
 
 class Issues(Results):
     def test_title(self):
-        self.assertEqual(cfi.build_title("zh-CN/f", "halo", "linux"),
-                         "[CI] zh-CN/f failed on halo (linux)")
+        self.assertEqual(cfi.build_title("f"), "[CI] f failed")
+
+    def test_one_issue_per_playbook_across_systems_and_locales(self):
+        self.batch("b0", [row("u", "FAILED"), row("zh-CN/u", "FAILED"), row("d", "FAILED")])
+        self.batch("b1", [row("u", "FAILED", arch="r9700", platform="windows")])
+        groups = cfi.group_by_playbook(cfi.failed_rows(self.root))
+        self.assertEqual({k: [cfi.system_label(r) for r in v] for k, v in groups.items()},
+                         {"u": ["halo (linux)", "zh-CN: halo (linux)", "r9700 (windows)"],
+                          "d": ["halo (linux)"]})
+        body = cfi.render_body("u", groups["u"], "amd/playbooks", "", "")
+        self.assertIn("on 3 systems.", body)
+        self.assertEqual(body.count("gh workflow run"), 3)
 
     def test_a_reported_failure_gets_a_comment_not_a_new_issue(self):
-        self.batch("b0", [row("b", "FAILED"), row("c", "FAILED")])
-        existing = {"[CI] b failed on halo (linux)": {"number": 7, "html_url": "u"}}
+        self.batch("b0", [row("b", "FAILED"), row("c", "FAILED"),
+                          row("b", "FAILED", arch="krk", platform="windows")])
+        existing = {"[CI] b failed": {"number": 7, "html_url": "u"}}
         with mock.patch.object(cfi, "find_existing_issue",
-                               side_effect=lambda repo, token, title: existing.get(title)), \
-             mock.patch.object(cfi, "comment_on_issue") as comment, \
-             mock.patch.object(cfi, "create_issue", return_value={"html_url": "new"}) as create, \
-             contextlib.redirect_stdout(io.StringIO()):
+                               side_effect=lambda repo, token, title: existing.get(title)),              mock.patch.object(cfi, "comment_on_issue") as comment,              mock.patch.object(cfi, "create_issue", return_value={"html_url": "new"}) as create,              contextlib.redirect_stdout(io.StringIO()):
             created = cfi.process_failures(repo="amd/playbooks", token="t", results_root=self.root,
                                            run_url="https://github/run", sha="abc", dry_run=False)
         self.assertEqual(created, 1)
+        comment.assert_called_once()
         self.assertEqual(comment.call_args.args[2], 7)
-        self.assertEqual(create.call_args.args[2], "[CI] c failed on halo (linux)")
+        self.assertIn("on 2 systems", comment.call_args.args[3])
+        self.assertIn("| krk (windows) |", comment.call_args.args[3])
+        create.assert_called_once()
+        self.assertEqual(create.call_args.args[2], "[CI] c failed")
         self.assertEqual(create.call_args.args[4], ["ci-test-failure", "bug"])
 
     def test_dry_run_writes_nothing(self):
         self.batch("b0", [row("b", "FAILED")])
-        with mock.patch.object(cfi, "_api_request") as api, \
-             contextlib.redirect_stdout(io.StringIO()) as out:
+        with mock.patch.object(cfi, "_api_request") as api,              contextlib.redirect_stdout(io.StringIO()) as out:
             created = cfi.process_failures(repo="amd/playbooks", token="", results_root=self.root,
                                            run_url="", sha="", dry_run=True)
         self.assertEqual(created, 0)
