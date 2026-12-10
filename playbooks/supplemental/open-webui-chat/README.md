@@ -186,8 +186,10 @@ try {
     -H "Content-Type: application/json" `
     -H "Authorization: Bearer -" `
     --data-binary "@$tmpChat"
+  if ($LASTEXITCODE -ne 0) { throw "chat/completions failed (curl exit $LASTEXITCODE). Raw response: $chatOut" }
   if (-not $chatOut) { throw "Empty response from chat/completions" }
   $chatParsed = $chatOut | ConvertFrom-Json
+  if (-not $chatParsed.choices -or $chatParsed.choices.Count -lt 1) { throw "Unexpected chat response (no choices). Raw response: $chatOut" }
   $chatText = $chatParsed.choices[0].message.content
   if ($chatText -notmatch "\bOK\b") { throw "LLM chat test failed. Got: $chatText" }
   Write-Host "OK: LLM chat works"
@@ -298,8 +300,10 @@ try {
     -H "Content-Type: application/json" `
     -H "Authorization: Bearer -" `
     --data-binary "@$tmpChat"
+  if ($LASTEXITCODE -ne 0) { throw "chat/completions failed (curl exit $LASTEXITCODE). Raw response: $chatOut" }
   if (-not $chatOut) { throw "Empty response from chat/completions" }
   $chatParsed = $chatOut | ConvertFrom-Json
+  if (-not $chatParsed.choices -or $chatParsed.choices.Count -lt 1) { throw "Unexpected chat response (no choices). Raw response: $chatOut" }
   $chatText = $chatParsed.choices[0].message.content
   if ($chatText -notmatch "\bOK\b") { throw "LLM chat test failed. Got: $chatText" }
   Write-Host "OK: LLM chat works"
