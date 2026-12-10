@@ -41,8 +41,9 @@ test_path_template: "L4-sys/playbooks/{platform}/sys_func-playbook_runner"
 # repo variable as a JSON map, e.g.:
 #   {"halo":["<tag>"],"stx":["<tag>"],"rx7900xt":["<tag>"]}
 # Every device a playbook.json declares must appear in that map, or the matrix
-# builder skips it with a warning. Keep the device set in sync with the native
-# runner's VALID_DEVICES in .github/scripts/run_playbook_tests.py.
+# builder skips it with a warning. A device outside the runner's VALID_DEVICES
+# (.github/scripts/run_playbook_tests.py), such as a box SKU, needs a
+# device_runs_as entry below.
 device_to_tags: {}
 
 # Device -> gfx target. The TheRock tarball is multi-arch, so this is only used
@@ -55,7 +56,7 @@ device_to_gfx:
   stx:      "gfx1150"
   krk:      "gfx1103"
   rx7900xt: "gfx110X"
-  w7900:    "gfx1100"
+  w7900:    "gfx110X"   # Navi 31, like rx7900xt
   rx9070xt: "gfx120X"
   r9700:    "gfx120X"
   # TODO: gfx targets for unreleased SKUs unknown until hardware is available.
@@ -83,6 +84,34 @@ device_families:
   w7900:    "radeon"
   rx9070xt: "radeon"
   r9700:    "radeon"
+
+# A pull request's automatic run (DEVICE_SCOPE=representative) tests each
+# changed playbook on one device per family and OS instead of every device it
+# declares: per OS, the first device in its family's list below that the
+# playbook tests there, preferring one where it is required. A playbook on halo
+# and rx9070xt for Linux and Windows runs four times, not fourteen. A device
+# missing from its family's list comes after the listed ones; a family with no
+# list keeps all its devices. The nightly, manual runs and `!orc` (every device
+# the changed playbooks declare) are unchanged. Ordered by how many machines
+# OrchestrAI has in Markham (halo 76, rx9070xt 60, stx 31, rx7900xt 5,
+# r9700 5). w7900 (9) stays last: it is a 48 GB workstation card, so a PR
+# checks the consumer card a playbook names before it.
+pr_devices:
+  ryzen_apu: [halo, stx, krk, grgh, halo_box]
+  radeon: [rx9070xt, rx7900xt, r9700, w7900]
+
+# A pull request that changes this file runs the entries it makes run
+# differently (orchestrai_config_changes.py): those whose machines' tags,
+# sites or OS image, PLAYBOOK_DEVICE, provisioning or run settings differ, or
+# that a skip list no longer drops. One that changes the OrchestrAI scripts or
+# test-playbooks-orchestrai.yml reaches every entry. When more than
+# max_entries are reached, it runs one entry per OS and device family where the
+# change reaches the whole family, else one on each device it reaches, on the
+# first canary playbook the device runs. A change to run_settings or the
+# scripts therefore runs one playbook per OS on one APU and one Radeon GPU.
+config_change_runs:
+  max_entries: 8
+  canary_playbooks: [lemonade-getting-started, ollama-getting-started]
 
 # ---------------------------------------------------------------------------
 # Scheduling policy
@@ -183,6 +212,7 @@ device_site_ids:
   halo_box: *markham
   stx:      *markham
   rx7900xt: *markham
+  w7900:    *markham
   rx9070xt: *markham
   r9700:    *markham
   grgh:     *markham
@@ -203,20 +233,39 @@ device_names:
 # Device -> the device its playbooks run as. Machines are still chosen by the
 # device's own tags and sites, but PLAYBOOK_DEVICE names the other device, so
 # README @device blocks, @var values and the test library's per-device
-# dependencies treat it exactly like that one. For a device no README names yet
-# that shares another's silicon: grgh is gfx1151 like halo.
+# dependencies treat it exactly like that one. It does not mean the two are the
+# same card. Box SKUs (halo_box, grgh_box, mdsh_box) are display-only names that
+# run_playbook_tests.py rejects (it exits 2 before any test), so they run as the
+# device of their silicon. Their README @device blocks are then not tested: a
+# box runs its device's blocks, which install everything on the stock CI image.
+# grgh (Gorgon Halo) is not here: it runs as itself. READMEs name it next to
+# halo, and so do the test library's per-playbook dependency lists
+# (SW-Infra-EMU/ucicd-test-library#7297), so it gets halo's models.
+# w7900 (PRO W7900, 48 GB) is not here: it runs as itself. It shares Navi 31
+# with rx7900xt (20 GB), so a README that wants the same steps on both names
+# both: <!-- @device:rx7900xt,w7900 -->.
 device_runs_as:
-  grgh: halo
-  w7900: rx7900xt
+  halo_box: halo
+  grgh_box: grgh
+  mdsh_box: mdsh
 
 # Device -> platform -> OS image its sessions request instead of the platform's
 # default (ORCHESTRAI_V2_<PLATFORM>_IMAGE). Stock (warm-pool) images are never
 # installed on demand, so a device whose only machine runs another OS needs an
-# image on the broker's on-demand list. grgh's only machine (DT574) runs the
-# custom Windows 11 image below, so its Windows batch asks for exactly that one
-# and never reimages it; change this together with the machine's image.
+# image on the broker's on-demand list. grgh's machines have no stock image:
+# DT574 runs the custom Windows 11 Zenith image and DT575 the custom Debian 13
+# Rex A16 AFO image (v2: no suspend at the idle login screen), so each batch
+# asks for exactly its image and finds the machine already running it; change
+# these together with the machines' images.
+# halo_box is the retail Strix Halo box, which ships the Zenith Windows image, so
+# its Windows sessions ask for that image (installed on demand on a stock STX-H
+# machine). This applies to every playbook that tests halo_box on Windows;
+# today that is only zenith-getting-started. Plain halo keeps the stock image.
 device_os_images:
   grgh:
+    linux: "custom/debian-13-rex-a16-afo-v2-custom-test"
+    windows: "windows/windows-11-26300-9457-halo-zenith-v4-custom-test"
+  halo_box:
     windows: "windows/windows-11-26300-9457-halo-zenith-v4-custom-test"
 
 # Additional (device, platforms) entries to test for a playbook, beyond what its
@@ -353,12 +402,13 @@ skip_playbook_devices:
 # Per-run pipeline settings
 # ---------------------------------------------------------------------------
 run_settings:
-  # minutes, whole batch. superset_tags folds a device's untagged playbooks into
-  # its 64/128 GB batch (~20 in a row on Halo), so this is as high as the Test
-  # jobs' 330-minute build wait allows while keeping 30 min for the build to
-  # wind down. Raising it means raising that wait, which must stay under
-  # GitHub's 360-minute job timeout.
-  max_duration: 300
+  # minutes, whole batch. A batch runs every playbook of its device and OS in a
+  # row, English and localized (superset_tags folds the untagged ones into the
+  # 64/128 GB batch): about 30 on Halo, ~340 min on Windows. The Test jobs wait
+  # this + 30 min for the build (orchestrai_wait_build.sh reads it here); their
+  # timeout-minutes and RETRY_START_LIMIT_MINUTES in
+  # test-playbooks-orchestrai.yml and orchestrai-pr-command.yml budget for 480.
+  max_duration: 480
   max_test_case_duration: 90   # minutes, single playbook
   # Minutes the Control Plane queues a batch for machines (including quota
   # waits) before dropping it as NOT_RUN. Not counted in max_duration.

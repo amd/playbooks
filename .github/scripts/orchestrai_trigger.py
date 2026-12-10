@@ -37,6 +37,7 @@ Outputs:
 """
 
 import argparse
+import datetime
 import hashlib
 import http.client
 import json
@@ -49,6 +50,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from orchestrai_keys import group_id, split_key
+
 # Control Plane CI API timing. Transient errors (network, 5xx, 429) are retried
 # for API_RETRY_SECONDS. A run waits for machines for its acquire_timeout; ours
 # waits that long plus BUILD_WAIT_MARGIN for its build.
@@ -56,6 +59,9 @@ API_TIMEOUT = 30
 API_RETRY_SECONDS = 600
 BUILD_WAIT_MARGIN = 30 * 60
 POLL_SECONDS = 30
+# A run whose status does not change (usually: queued, waiting for machines)
+# is reported again this often in the job log.
+QUEUED_REPORT_SECONDS = 10 * 60
 TERMINAL = {"passed", "failed", "unstable", "cancelled", "error"}
 
 
@@ -144,7 +150,8 @@ def make_plan(batch, git_ref, cfg, machines_per_hw_group, repo, sha, rocm_index_
     rs = cfg["run_settings"]
 
     groups = []
-    for pb_id in batch["playbooks"]:
+    for key in batch["playbooks"]:
+        locale, pb_id = split_key(key)
         variables = {
             "PLAYBOOK_REPO": repo,
             "PLAYBOOK_SHA": sha,
@@ -155,13 +162,12 @@ def make_plan(batch, git_ref, cfg, machines_per_hw_group, repo, sha, rocm_index_
             "PLAYBOOK_DEVICE": (cfg.get("device_runs_as") or {}).get(device, device),
             "ROCM_MULTI_ARCH_INDEX_URL": rocm_index_url,
         }
-        locale = batch.get("locale", "")
         if locale:
-            localized_only = batch.get("localized_only", {}).get(pb_id, True)
+            localized_only = batch.get("localized_only", {}).get(key, True)
             if not isinstance(localized_only, bool):
                 raise ValueError(
                     f"Localized OrchestrAI batch has non-boolean localized_only "
-                    f"for {pb_id!r}"
+                    f"for {key!r}"
                 )
             variables["PLAYBOOK_LOCALE"] = locale
             variables["PLAYBOOK_LOCALIZED_ONLY"] = str(localized_only).lower()
@@ -172,7 +178,7 @@ def make_plan(batch, git_ref, cfg, machines_per_hw_group, repo, sha, rocm_index_
         if hf_token:
             variables["HF_TOKEN"] = hf_token
         group = {
-            "id": f"playbook-{pb_id}",
+            "id": group_id(key),
             "level": "L4-sys",
             "tests": [test],
             "maas_tags": tags,
@@ -201,6 +207,11 @@ def make_plan(batch, git_ref, cfg, machines_per_hw_group, repo, sha, rocm_index_
 
 
 WINDOWS_THEROCK_SCRIPT = "InstallationScripts/gfx/windows-therock-tarball.ps1"
+
+
+def batch_playbook_ids(batch):
+    """The playbook IDs a batch runs, in order, each once whatever its languages."""
+    return list(dict.fromkeys(split_key(key)[1] for key in batch.get("playbooks", [])))
 
 
 def make_builds(batch, cfg):
@@ -348,7 +359,7 @@ def make_builds(batch, cfg):
                 build_vars["driver_source"] = source
             if sources_json:
                 build_vars["driver_sources_json"] = sources_json
-        if "cvml" in batch.get("playbooks", []):
+        if "cvml" in batch_playbook_ids(batch):
             npu_xrt_url = prov.get("ryzenai_npu_xrt_url", "")
             if not npu_xrt_url:
                 missing.append("ORCHESTRAI_RYZENAI_NPU_XRT_URL")
@@ -366,7 +377,7 @@ def make_builds(batch, cfg):
     # {script, reboot_after}.
     extra_map = cfg.get("extra_install_scripts", {})
     seen = {s.get("script") for s in scripts}
-    for pb_id in batch.get("playbooks", []):
+    for pb_id in batch_playbook_ids(batch):
         for entry in extra_map.get(pb_id, []):
             plats = entry.get("platforms")
             if plats and platform not in plats:
@@ -587,10 +598,39 @@ def failure_reason(run):
     return "; ".join(found)[:800]
 
 
+def run_progress(run, show_link=False, now=None, cp=None):
+    """One line on what a run is doing: its status, how long it has been queued
+    (from its queued_at, so a Test job that started late counts the whole wait)
+    and, with show_link, its Portal page (the run's own link, else the Portal
+    address in cp)."""
+    status = run.get("status") or "unknown"
+    text = status + (" (waiting for machines)" if status == "queued" else "")
+    queued_at = run.get("queued_at")
+    # Whole seconds only: fromisoformat before Python 3.11 reads no fraction
+    # but 3 or 6 digits, and a minute count needs none. UTC only (Z, +00:00);
+    # another offset, or none, is left out rather than misread.
+    m = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(?:Z|[+-]00:?00)",
+                     queued_at) if isinstance(queued_at, str) else None
+    if status == "queued" and m:
+        since = datetime.datetime.fromisoformat(m.group(1)).replace(tzinfo=datetime.timezone.utc)
+        now = now or datetime.datetime.now(datetime.timezone.utc)
+        minutes = int((now - since).total_seconds() // 60)
+        if minutes > 0:
+            text += f", {minutes} min so far"
+    link = run.get("url") or run.get("portal_url")
+    if not link and cp and run.get("id"):
+        link = f"{cp['portal_url']}/#/runs/{urllib.parse.quote(str(run['id']), safe='')}?presentation=page"
+    return text + (f" {link}" if show_link and link else "")
+
+
 def await_builds(cp, runs, wait_seconds):
-    """Wait until each run has started its pipeline build; {batch_id: build URL}."""
+    """Wait until each run has started its pipeline build; {batch_id: build URL}.
+
+    Says in the job log what each run is doing as it changes (queued for
+    machines, running), and every QUEUED_REPORT_SECONDS while it does not."""
     urls, pending = {}, dict(runs)
     deadline = time.monotonic() + wait_seconds
+    seen = {}  # batch_id -> (status, when last reported)
     while pending and time.monotonic() < deadline:
         for bid, rid in list(pending.items()):
             try:
@@ -598,6 +638,11 @@ def await_builds(cp, runs, wait_seconds):
             except ValueError as exc:
                 print(f"::warning::{bid}: run status unavailable: {exc}", file=sys.stderr)
                 continue
+            status, now = run.get("status") or "unknown", time.monotonic()
+            last = seen.get(bid)
+            if last is None or last[0] != status or now - last[1] >= QUEUED_REPORT_SECONDS:
+                print(f"  {bid}: {run_progress(run, show_link=last is None, cp=cp)}", file=sys.stderr, flush=True)
+                seen[bid] = (status, now)
             url = run.get("pipeline_url") or ""
             # Until Jenkins starts the build this is its queue item, which never
             # reports a result; only a build URL can be handed to the test jobs.
@@ -650,6 +695,15 @@ def await_build_main(config_path):
     if url and out:
         with open(out, "a") as f:
             f.write(f"build_url={url}\n")
+
+
+def max_duration_minutes(config_path):
+    """run_settings.max_duration from the config, read without PyYAML."""
+    text = open(config_path, encoding="utf-8").read()
+    m = re.search(r"^\s*max_duration:\s*(\d+)", text, re.M)
+    if not m:
+        raise ValueError(f"{config_path} has no run_settings.max_duration")
+    return int(m.group(1))
 
 
 def run_status_main():

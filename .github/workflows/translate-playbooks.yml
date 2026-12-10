@@ -10,7 +10,11 @@ name: Translate Playbooks
 # modified here. Translations are never tested by CI.
 #
 # Runs on a self-hosted runner so the translation step can reach the configured
-# LLM API endpoint while the repository itself stays public.
+# LLM API endpoint while the repository itself stays public: the OrchestrAI
+# runner pool, the label in the ORCHESTRAI_WAIT_RUNNER variable. The dedicated
+# `translation` runner this used to require is gone; with no runner carrying
+# that label every run sat queued until the next push cancelled it, from
+# 2026-11-20 on.
 
 on:
   # Maintenance mode: retranslate a playbook once its English source lands on main.
@@ -20,6 +24,13 @@ on:
     branches: [main]
     paths:
       - 'playbooks/**'
+  # Nightly full zh-CN check. A push run translates only what its own push
+  # changed, and a newer push cancels it (cancel-in-progress), so a playbook
+  # merged just before another one can be skipped. This run looks at every
+  # playbook; files already current in translation_accuracy.json are skipped,
+  # so a night with nothing to do costs a minute.
+  schedule:
+    - cron: '17 3 * * *'
   # On-demand backfill: translate a specific playbook (or all) into chosen locales.
   # This is the only way to translate into locales other than zh-CN.
   workflow_dispatch:
@@ -33,6 +44,11 @@ on:
         required: false
         default: 'zh-CN'
         type: string
+      dry_run:
+        description: 'Translate but do not push or open a PR; the results are uploaded as a run artifact'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -77,7 +93,7 @@ jobs:
   translate:
     name: Translate playbooks
     needs: find-pr
-    runs-on: translation
+    runs-on: ${{ vars.ORCHESTRAI_WAIT_RUNNER }}
     # Bound the job so a hung translate step (e.g. an unresponsive LLM endpoint)
     # cannot run for hours holding the concurrency slot. On timeout the job
     # fails, which fires the "Open issue on translation failure" step in the
@@ -128,6 +144,9 @@ jobs:
         # are not retranslated. The lease pins the branch tip seen here so the push
         # below cannot overwrite a commit someone adds to the PR mid-run.
         id: carry
+        # A dry run starts from the dispatched ref alone, so its artifact holds only
+        # what this run translated.
+        if: github.event.inputs.dry_run != 'true'
         shell: bash
         env:
           PR: ${{ needs.find-pr.outputs.pr }}
@@ -175,8 +194,8 @@ jobs:
           if [ -n "${{ github.event.inputs.playbook_id }}" ]; then
             # On-demand backfill for one playbook.
             PLAYBOOKS="${{ github.event.inputs.playbook_id }}"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            # On-demand backfill with no id = ALL published playbooks + shared dependencies.
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "schedule" ]; then
+            # Nightly run, or on-demand backfill with no id = ALL playbooks + shared dependencies.
             PLAYBOOKS=$(find playbooks/core playbooks/supplemental -mindepth 1 -maxdepth 1 -type d 2>/dev/null \
               | sed 's|playbooks/[^/]*/||' | sort -u | tr '\n' ' ')
             DEPS=true
@@ -225,6 +244,23 @@ jobs:
             python .github/scripts/translate_playbook.py $DEPS_FLAG --locales "$L" --jobs "$JOBS"
           fi
 
+      - name: Collect translations (dry run)
+        # Dry run: hand back just the files this run changed, and stop there.
+        if: always() && github.event.inputs.dry_run == 'true' && steps.translate.outcome != 'skipped'
+        shell: bash
+        run: |
+          mkdir -p dry-run
+          git status --porcelain --untracked-files=all auto-translations | sed 's/^...//'             | while read -r f; do [ -f "$f" ] && mkdir -p "dry-run/$(dirname "$f")" && cp "$f" "dry-run/$f"; done
+          echo "Files in the artifact:"; (cd dry-run && find . -type f | sort)
+
+      - name: Store the dry-run artifact
+        if: always() && github.event.inputs.dry_run == 'true' && steps.translate.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: translations-dry-run
+          path: dry-run/
+          if-no-files-found: warn
+
       - name: Commit and push the translation branch
         # main is a protected branch (changes must go through a PR), so the bot
         # cannot push to main directly. Push the results to a side branch here
@@ -238,7 +274,7 @@ jobs:
         # conflict-free; the lease makes the push fail instead of dropping a commit
         # pushed to the branch since the carry-over step read it.
         id: push
-        if: always() && steps.carry.outcome == 'success' && steps.detect.outputs.playbooks != ''
+        if: always() && steps.carry.outcome == 'success' && steps.detect.outputs.playbooks != '' && github.event.inputs.dry_run != 'true'
         shell: bash
         env:
           LEASE: ${{ steps.carry.outputs.lease }}
@@ -270,7 +306,9 @@ jobs:
           DISPATCH_ID="${{ github.event.inputs.playbook_id }}"
           CHANGED_IDS="${{ steps.detect.outputs.playbooks }}"
           DEPS="${{ steps.detect.outputs.deps }}"
-          if [ "$EVENT" = "workflow_dispatch" ] && [ -z "$DISPATCH_ID" ]; then
+          if [ "$EVENT" = "schedule" ]; then
+            TRIGGER="Nightly check of all playbooks."
+          elif [ "$EVENT" = "workflow_dispatch" ] && [ -z "$DISPATCH_ID" ]; then
             TRIGGER="Manual full backfill of all playbooks."
           elif [ "$EVENT" = "workflow_dispatch" ]; then
             TRIGGER="Manual backfill of: \`$DISPATCH_ID\`."
@@ -367,7 +405,7 @@ jobs:
             || echo "::warning::Could not add reviewer; PR $PR_URL is open with an @-mention."
 
       - name: Open issue on translation failure
-        if: needs.translate.result == 'failure'
+        if: needs.translate.result == 'failure' && github.event.inputs.dry_run != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -376,6 +414,12 @@ jobs:
           TITLE="Automated translation failed on $(date -u +%Y-%m-%d)"
           # Leading @-mention notifies @bconsolvo even if the assignee/label steps fail.
           BODY="@bconsolvo the Translate Playbooks workflow failed: a playbook translation errored or did not pass the structural validation gate (code fences or @-tags did not match the English source). Run: $RUN_URL"
+          # A failure that repeats every night goes on the open issue instead of a new one.
+          OPEN=$(gh issue list --repo "${{ github.repository }}" --state open --search 'in:title "Automated translation failed"' \
+            --json number --jq '.[0].number // ""') || OPEN=""
+          if [ -n "$OPEN" ]; then
+            gh issue comment "$OPEN" --repo "${{ github.repository }}" --body "Failed again on $(date -u +%Y-%m-%d): $RUN_URL" && exit 0
+          fi
           # Fall back progressively so a missing label or a non-assignable user never swallows the alert.
           gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body "$BODY" --assignee bconsolvo --label "translation" \
             || gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body "$BODY" --assignee bconsolvo \

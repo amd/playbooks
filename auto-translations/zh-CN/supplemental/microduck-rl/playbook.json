@@ -1,0 +1,6 @@
+{
+  "id": "microduck-rl",
+  "title": "使用强化学习训练 MicroDuck 行走策略",
+  "description": "在 AMD ROCm™ 软件上使用 PPO 训练 MicroDuck 行走策略，然后将其与参考检查点进行比较。",
+  "auto_translated": true
+}

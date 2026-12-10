@@ -334,6 +334,78 @@ def load_merged_metadata(locale: str, category: str, playbook_id: str, repo_root
     return metadata
 
 
+# Set by git hooks and wrappers; any of them points git at another repository
+# or index than the one holding the directory it is asked about.
+GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
+
+
+def _log(message: str) -> None:
+    """Print a log line; a name the console cannot show must not fail the run."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(message.encode(encoding, "backslashreplace").decode(encoding))
+
+
+def _git_paths(directory: Path, repo_root: Path, *args: str) -> Optional[list[str]]:
+    """Paths ``git ls-files <args>`` lists under ``directory``, relative to it.
+
+    None when git cannot answer (no git, not a work tree, dubious ownership);
+    the reason is logged.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_ENV}
+    # git checks ownership against the work tree as it finds it from -C, which
+    # need not be the resolved path (a junction, subst drive or symlink in it).
+    safe = dict.fromkeys(p.as_posix() for p in (repo_root.absolute(), repo_root.resolve()))
+    safe_args = [arg for p in safe for arg in ("-c", f"safe.directory={p}")]
+    try:
+        proc = subprocess.run(
+            ["git", *safe_args, "-C", str(directory), "ls-files", "-z", *args, "--", "."],
+            capture_output=True, timeout=120, check=False, env=env,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        _log(f"Warning: git ls-files in {directory} failed: {error}")
+        return None
+    if proc.returncode != 0:
+        reason = proc.stderr.decode("utf-8", "replace").strip()[:500]
+        _log(f"Warning: git ls-files in {directory} exited {proc.returncode}: {reason}")
+        return None
+    return [p for p in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if p]
+
+
+def copy_playbook_sources(source: Path, destination: Path, repo_root: Path) -> None:
+    """Copy the files git tracks under ``source`` into ``destination``.
+
+    An English playbook folder is also English runs' working directory: its
+    assets/ keeps what they created (a venv, a cloned repository, training
+    output). A localized run copies the English folder, so copying all of it
+    hands those to the localized run, whose own steps then fail ("destination
+    path 'LlamaFactory' already exists") or quietly reuse the English run's
+    venv. Tracked files are the playbook; everything else is left behind.
+    Their working-tree content is copied, so the runner's README patches stay.
+    When git cannot tell (no git, not a checkout, nothing tracked) the whole
+    folder is copied, as before.
+    """
+    tracked = _git_paths(source, repo_root)
+    if not tracked:
+        _log(f"Warning: git names no tracked files in {source}; copying all of it, "
+             "including anything earlier runs left there")
+        shutil.copytree(source, destination, dirs_exist_ok=True)
+        return
+    for rel in tracked:
+        src = source / rel
+        dst = destination / rel
+        if src.is_dir():  # a tracked symlink to a folder, or a submodule
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+        elif src.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+        # else: deleted in the work tree, so not part of this playbook now
+    left = _git_paths(source, repo_root, "--others", "--directory")
+    if left:
+        shown = ", ".join(p.rstrip("/") for p in left[:5])
+        more = f" and {len(left) - 5} more" if len(left) > 5 else ""
+        _log(f"Not copied from {source} (not tracked by git): {shown}{more}")
+
+
 def materialize_localized_playbook(
     locale: str,
     playbook_id: str,
@@ -359,12 +431,11 @@ def materialize_localized_playbook(
         )
 
     localized_source = matches[0]
-    layers = [localized_source]
     if not localized_only:
-        layers.insert(0, repo_root / "playbooks" / localized_source.parent.name / playbook_id)
-    for layer in layers:
-        if layer.is_dir():
-            shutil.copytree(layer, destination, dirs_exist_ok=True)
+        english = repo_root / "playbooks" / localized_source.parent.name / playbook_id
+        if english.is_dir():
+            copy_playbook_sources(english, destination, repo_root)
+    shutil.copytree(localized_source, destination, dirs_exist_ok=True)
     if not (destination / "README.md").is_file():
         raise ValueError(
             f"No effective README.md found for localized playbook "
@@ -563,6 +634,49 @@ def resolve_setup(
 
     # Not a reference — treat as a raw shell command (backward compatible)
     return setup_value
+
+
+def setup_device_scopes(content: str) -> dict[str, list[tuple[str, str]]]:
+    """Map each @setup id to the (platform, device) scopes that define it.
+
+    The @setup that activates an environment sits next to the test that
+    creates it, so its @device: scope is where that environment exists.
+    """
+    scopes: dict[str, list[tuple[str, str]]] = {}
+    for match in re.finditer(r"<!-- @setup:([^>]+) -->", content):
+        setup_id = parse_test_attributes(match.group(1)).get("id")
+        if setup_id:
+            scopes.setdefault(setup_id, []).append(
+                (_infer_platform(content, match.start()), _infer_device(content, match.start()))
+            )
+    return scopes
+
+
+def check_setup_in_scope(
+    test_id: str,
+    setup_id: Optional[str],
+    scopes: dict[str, list[tuple[str, str]]],
+    target_platform: str,
+    target_device: Optional[str],
+) -> None:
+    """Refuse a test whose @setup is defined for this platform but not this device.
+
+    Without this, the test resolves another device's setup command and fails
+    later with "No such file" because nothing created the environment here.
+    """
+    if not setup_id or not target_device or setup_id not in scopes:
+        return
+    defined = [d for p, d in scopes[setup_id] if p in ("all", target_platform)]
+    if not defined:
+        return  # resolve_setup already warns about a missing platform
+    if any(d == "all" or target_device in {x.strip() for x in d.split(",")} for d in defined):
+        return
+    raise ValueError(
+        f"Test '{test_id}' uses setup '{setup_id}', which this README defines on "
+        f"{target_platform} only for device(s) {'; '.join(sorted(set(defined)))}, "
+        f"not '{target_device}': the step that creates it is not selected for "
+        f"'{target_device}'. Add '{target_device}' to that @device: block."
+    )
 
 
 def extract_var_definitions(content: str) -> dict[str, dict[str, str]]:
@@ -841,6 +955,7 @@ def extract_tests(readme_path: Path, target_platform: str, target_device: Option
         print(
             f"Found {len(setup_defs)} setup definition(s): {', '.join(setup_defs.keys())}"
         )
+    setup_scopes = setup_device_scopes(content)
 
     # Parse reusable device-aware @var definitions
     var_defs = extract_var_definitions(content)
@@ -916,6 +1031,9 @@ def extract_tests(readme_path: Path, target_platform: str, target_device: Option
         # Resolve setup only for surviving tests, so we don't warn about setups
         # for tests that are filtered out on this platform (e.g. a Linux-only
         # setup referenced by a Linux test while building the Windows view).
+        check_setup_in_scope(
+            test.id, attrs.get("setup"), setup_scopes, target_platform, target_device
+        )
         test.setup = resolve_setup(attrs.get("setup"), setup_defs, target_platform)
         if test.setup and "\n" in test.setup.strip():
             raise ValueError(
@@ -1410,8 +1528,8 @@ def list_playbook_ids(repo_root: Path) -> list[str]:
 def build_matrix_entries(repo_root: Path) -> list[dict]:
     """Expand every playbook.json into CI matrix entries.
 
-    Every tested device is listed, with or without a runner: build_test_matrix
-    drops entries no runner in .github/runners.json serves, after its filters.
+    Every tested device is listed, whether or not CI has machines for it:
+    orchestrai_matrix.py leaves out devices OrchestrAI has no machines for.
     """
     entries = []
     for playbook_id in list_playbook_ids(repo_root):

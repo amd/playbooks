@@ -18,12 +18,12 @@
       "quality_issues": "Accurate, fluent, code/URLs intact. 'playbook' as 剧本 acceptable but slightly unusual term choice."
     },
     "playbooks/core/comfyui-image-gen/playbook.json": {
-      "source_sha256": "5c751f883e48ff7912b8c186fe71fa6c51b39351d8caf5469490b9be7d336d70",
+      "source_sha256": "591748679316cd1f25ecfbcf7851eb2e1b7f2623b9d90f32f5649ae0c17dc20d",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 95,
-      "quality_issues": "Accurate, fluent, terminology intact; minor stylistic repetition of phrasing."
+      "quality_issues": "Accurate, fluent, terminology intact."
     },
     "playbooks/core/lmstudio-rocm-llms/README.md": {
       "source_sha256": "3ad429218259c6a24d9c2234d657558d256be03f935e23bdc2620203c7188d97",
@@ -42,20 +42,20 @@
       "quality_issues": "Accurate, fluent, all code/numbers/links intact. Minor: 'Msc' left untranslated (acceptable)."
     },
     "playbooks/core/lmstudio-rocm-llms/playbook.json": {
-      "source_sha256": "e14d3b828d03628d855095b2d5cd0b2d8976da046824a8dc92f107459a757489",
+      "source_sha256": "23847cd3a62d80f9f31717bb5c41c7856108ed69f164617b66c38d0ec769df86",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 93,
-      "quality_issues": "Accurate and fluent; minor inconsistency in rendering 'serve/serving'."
+      "quality_score": 88,
+      "quality_issues": "\"服务 LLM\" slightly awkward; title translation of \"serving\" inconsistent but acceptable."
     },
     "playbooks/core/n8n-automation-gpt-oss/README.md": {
-      "source_sha256": "f6454986ee57397c49d974f41f52a4d2d383b42456b3bf6ee7944b18d969c329",
+      "source_sha256": "c9f34b9804d9d6f34c11cb3164a099e606b490c9bdd2ba5a5f9f4022a9d9aa9f",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Added stray '# ' before github-only comment, altering markdown structure; otherwise accurate and fluent."
+      "quality_score": 94,
+      "quality_issues": "Minor inconsistency: 'Step 1' translated as '第 1 步' then '步骤 2'. Otherwise accurate, fluent, code/URLs intact."
     },
     "playbooks/core/n8n-automation-gpt-oss/platform.md": {
       "source_sha256": "6da0efa4363f8c8b33c8f0aa984442e5e1e00638ff41102554cf519a537dbfa1",
@@ -66,12 +66,12 @@
       "quality_issues": "Accurate, fluent; code/URLs/brands intact. Minor: 'playbook' as '操作手册' and some brand terms left untranslated (acceptable)."
     },
     "playbooks/core/n8n-automation-gpt-oss/playbook.json": {
-      "source_sha256": "ef47212c29bb1033a5660f985f0b3678aa0cede6d01d43f48c6efa0756d3bea4",
+      "source_sha256": "9dd67f1eae7c39a178ab39448da746e2bdae0c9edbfcde0bfcb853f0efeefe65",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 95,
-      "quality_issues": "Accurate and fluent; brand terms intact. Minor: 'AI 驱动' slightly literal but acceptable."
+      "quality_issues": "Accurate, fluent, terminology and brand terms intact."
     },
     "playbooks/core/pytorch-rocm-llms/README.md": {
       "source_sha256": "8326d5a998e59ce3427625702da6bef1d2690c885bacd49a33d7a5fb57767c01",
@@ -90,12 +90,12 @@
       "quality_issues": "Accurate, fluent, code/numbers/brands intact; minor stylistic nits only."
     },
     "playbooks/core/pytorch-rocm-llms/playbook.json": {
-      "source_sha256": "c464cce543b0a012233f243d30299c9c7b5e0a52df240878a42b2b4de8f183da",
+      "source_sha256": "a5b411b68277d2b684df77e5381b5f7baf79fae23b07b11b82d339a5066ecc1a",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 88,
-      "quality_issues": "Comma used instead of Chinese full-width comma; slightly awkward phrasing but accurate and fluent."
+      "quality_score": 92,
+      "quality_issues": "Accurate and fluent; minor stylistic nit with '基于...在...上' phrasing."
     },
     "playbooks/core/vscode-qwen3-coder/README.md": {
       "source_sha256": "9a61d7cc4873481be465f64b07fb98017bacbffdae7e89a50a27702261bcdb54",
@@ -114,12 +114,12 @@
       "quality_issues": "'播放手册' is awkward for 'playbook'; otherwise accurate, fluent, code/numbers intact."
     },
     "playbooks/core/vscode-qwen3-coder/playbook.json": {
-      "source_sha256": "5b8686432b71b7f7caf00b27a743d898216fe9ecf6aa41f7ffb253a91f911809",
+      "source_sha256": "0b4a1f4db8ff725107b26c345f8a4b55ad3a3a04199c4860cdc84d89597e807a",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 94,
-      "quality_issues": "Accurate and fluent; minor stylistic nuance only."
+      "quality_score": 95,
+      "quality_issues": "Accurate and fluent; brand terms intact."
     },
     "playbooks/dependencies/comfyui.md": {
       "source_sha256": "1364f858fb8176db125d258fd392b33e0c2ec1d9f50983f5648926384717a436",
@@ -186,12 +186,12 @@
       "quality_issues": "Accurate, fluent translation; code, URLs, brands intact. No meaningful errors."
     },
     "playbooks/dependencies/memoryconfig.md": {
-      "source_sha256": "b360996c02bfd1f450c5a2ea7cfa4cf4d27ffc21f040275b33c5aeb58870c572",
+      "source_sha256": "f4edf2ba86a9009694cbbe022d6a21ed37b3f1bd2247ec4bd99d38b0c1251106",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Minor: '设置为（0.5 GB）' awkward parenthesis placement; otherwise accurate, fluent, all code/URLs intact."
+      "quality_score": 96,
+      "quality_issues": "Accurate, fluent, all code/URLs/brands intact; minor informal 'you' usage but acceptable."
     },
     "playbooks/dependencies/nodejs.md": {
       "source_sha256": "8697d94a72eb79c4bde4660f778deb4cce0bea132ddb1eb5d0658bdac922b8b9",
@@ -210,20 +210,20 @@
       "quality_issues": "Accurate, fluent, terminology correct; code and brands intact."
     },
     "playbooks/dependencies/pytorch.md": {
-      "source_sha256": "81bf2ed700f898dde8733e924df303c9446a97052ff30c048b987b427f64debb",
+      "source_sha256": "144bb2b3479131cbaaa24f7f67b34ed19a12c0f398d07ec44a4e156037e48643",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent; code/URLs intact. Minor: 'other devices' slightly loose but acceptable."
+      "quality_score": 95,
+      "quality_issues": "Accurate, fluent; code/URLs intact. Minor: full-width colon after bold heading acceptable."
     },
     "playbooks/dependencies/rocm.md": {
-      "source_sha256": "e87fbb9a69c96a2744c08709e402e2fc0dee6b7469e0892838ed0febc552b05c",
+      "source_sha256": "b059a5ebfab508f4095e00973a9cfe3280fb8059379d5b69e5233f5cba2dff71",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 98,
-      "quality_issues": "Accurate, fluent, all code/URLs/brands intact. Minor stylistic naturalness only."
+      "quality_issues": "Accurate, fluent, code/URLs intact. Minor: 'created virtual environment' slightly loose."
     },
     "playbooks/dependencies/softwareupdate.md": {
       "source_sha256": "2d5cb11ce696297d74dfbb9d140b765dc64add55f1bdcbdd27fb3498ca3871f5",
@@ -250,12 +250,12 @@
       "quality_issues": "Accurate, fluent, terminology consistent, code/URLs intact. Minor: untranslated header comment block (acceptable)."
     },
     "playbooks/supplemental/amd-sync/playbook.json": {
-      "source_sha256": "1fadd077529d645ac767db7ef80e43b22ccc6ea12178d438aac1a11b9b56d377",
+      "source_sha256": "652137f157002bb6d3acbcf155259bfca0429730158f18178f4739e270f95cc5",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 90,
-      "quality_issues": "Accurate; 'Terminal'/'Live Metrics' untranslated but acceptable as feature names; informal 'you' fine."
+      "quality_issues": "Accurate and fluent; Terminal/Live Metrics left untranslated, acceptable but could be localized."
     },
     "playbooks/supplemental/clustering-rccl-4-node/README.md": {
       "source_sha256": "67de1b0f0078102642521f350f4562fd21199a4645c7a2c97e99d942fd42ad41",
@@ -266,12 +266,12 @@
       "quality_issues": "Accurate, fluent, code/URLs intact. Minor: 'VRAM'/'显存'/'内存' slightly inconsistent; otherwise excellent professional quality."
     },
     "playbooks/supplemental/clustering-rccl-4-node/playbook.json": {
-      "source_sha256": "d3ffde38033082c4534c9391f9f1b9060b7726bfa272e40327084d7491da5f75",
+      "source_sha256": "09298dd88a95df835a8a7f858efb70515f0c961b33d882d638ca4de761cd2bc5",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 90,
-      "quality_issues": "Title omits 'Clustering' verb nuance but meaning clear; otherwise accurate and fluent."
+      "quality_issues": "Title slightly awkward; 'Clustering' as verb could be better rendered. Otherwise accurate and fluent."
     },
     "playbooks/supplemental/clustering-rccl/README.md": {
       "source_sha256": "d3b5f115cda5c5a7f0f0366ffd9757f2706ab4557157153b52d60cd4e975d440",
@@ -282,12 +282,12 @@
       "quality_issues": "Accurate, fluent, code/URLs intact; one anchor link retains English fragment (#step-2...) unlike others translated."
     },
     "playbooks/supplemental/clustering-rccl/playbook.json": {
-      "source_sha256": "60283457be48555d937f4b6666392b8058308d4676fdac87b521d90dbbb72db1",
+      "source_sha256": "b7776e669b622633cdde34b1779f73ba6eb2a80e27df860e01f7132602bf7cc2",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 88,
-      "quality_issues": "RCCL mislinked to devices rather than clustering method; slight meaning shift but acceptable."
+      "quality_issues": "Added 'AMD' not in source; otherwise accurate and fluent."
     },
     "playbooks/supplemental/clustering-rpc-server-4-node/README.md": {
       "source_sha256": "28ff8bdcaae7c755f96d5aa1edceeb0b03cd8094b9e19b67a786b8068730a1d7",
@@ -298,12 +298,12 @@
       "quality_issues": "Accurate, fluent; minor inconsistency: half-width punctuation (commas/colons) used in later sections instead of full-width."
     },
     "playbooks/supplemental/clustering-rpc-server-4-node/playbook.json": {
-      "source_sha256": "06c191611452d98a028f5536b5ad4e6a5aba2a2d9f1ef27ba0aae7e92d8ebea6",
+      "source_sha256": "4d6c303c67e33a4ab076fcf0b6bad68ba47706b37384c0c31fd3fa9dc05c445c",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 78,
-      "quality_issues": "Title omits 'with RPC'; otherwise accurate and fluent."
+      "quality_score": 90,
+      "quality_issues": "Accurate; '参数' added but acceptable clarification. Fluent and terminology intact."
     },
     "playbooks/supplemental/clustering-rpc-server/README.md": {
       "source_sha256": "af52b074291180cfe6a3fc35b23033f7ad22fc878df5ecd7e11bb9466ca717ba",
@@ -314,12 +314,12 @@
       "quality_issues": "Minor inconsistency: 'Machine 1/2' left untranslated in some linux sections vs '机器1/2' elsewhere. Otherwise accurate, fluent, code intact."
     },
     "playbooks/supplemental/clustering-rpc-server/playbook.json": {
-      "source_sha256": "e9c91738096d41b5c97dbd4ab196f2f18c5faa8a036d95b4dda0e05cabc28444",
+      "source_sha256": "a82efa40bd67c931133ab7c8cd161a2183590bdd5ddc593fe17c5a1ed6d77270",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 86,
-      "quality_issues": "\"RPC server\" left partly untranslated; otherwise accurate and fluent."
+      "quality_score": 82,
+      "quality_issues": "Title omits 'with RPC' nuance; 'Clustering...with RPC' rendered awkwardly as '集群化 RPC'; otherwise accurate."
     },
     "playbooks/supplemental/cvml/README.md": {
       "source_sha256": "31c69cc98e43387d9e01f96afdae1c5a2378af9f9f0e773d4e9febc2d84e0bdb",
@@ -330,12 +330,12 @@
       "quality_issues": "Accurate, fluent, code/URLs intact; minor inconsistency: half-width commas/periods in Next Steps section; mixed 'feature' as 特性/功能."
     },
     "playbooks/supplemental/cvml/playbook.json": {
-      "source_sha256": "3490a3efa6618aae771f335ce7f8d2e7a02f1322e862f1d0bfada1614059a02b",
+      "source_sha256": "7f649b8de830c536c68f3d9bba823bc465bb5b39b666fb1d6acb43deffcf00ce",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 93,
-      "quality_issues": "Accurate, fluent; brand terms and SDK intact; minor stylistic nuance only."
+      "quality_score": 92,
+      "quality_issues": "Accurate, fluent; brands and terms intact. Minor: '实现' slightly loose for 'with'."
     },
     "playbooks/supplemental/deepseek-v4-flash-ds4/README.md": {
       "source_sha256": "6c76c42a5c90a975e6990f19305cd0e635b82677a5c2da607ca298005e948609",
@@ -346,12 +346,12 @@
       "quality_issues": "284亿/13亿should be 2840亿/130亿 (billion mistranslated); 'ROCm™ software' left untranslated awkwardly. Otherwise fluent and accurate."
     },
     "playbooks/supplemental/deepseek-v4-flash-ds4/playbook.json": {
-      "source_sha256": "784f8f8900c33bdc39d196872643334dc0fd9d3e100b25f08c6d343df6f5ec4a",
+      "source_sha256": "636118efa71733ae7e455790b7716fd7b26b17a621cd397af81d84b1d59fe4b2",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, terms and brand names intact; minor stylistic only."
+      "quality_score": 82,
+      "quality_issues": "Title mistranslates 'Running...with ds4' as passive 'is running'; should be imperative/instructional."
     },
     "playbooks/supplemental/gaia-agents/README.md": {
       "source_sha256": "d049112db76577f0e52744e0c943852e61d41990963838bc3769bcfac312fa81",
@@ -370,12 +370,12 @@
       "quality_issues": "Accurate, fluent, code/brands intact. 'Hardware Advisor Agent' left untranslated, minor consistency nit."
     },
     "playbooks/supplemental/gaia-agents/playbook.json": {
-      "source_sha256": "77635fa5fb0237cf64b9e5f005d9ecccc847261b23ef6891106614b4998d2040",
+      "source_sha256": "f1c15d6c0d1f70e40f4959ec3153804e7201cc12cfa2e64de7bbe19815043556",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate and fluent; minor stylistic nit with '本地化' vs '本地运行'."
+      "quality_score": 94,
+      "quality_issues": "Accurate, fluent; minor dash style preference only."
     },
     "playbooks/supplemental/github-slack-development-digest/README.md": {
       "source_sha256": "1c162779b293628f3be365e681cf60d54e3590c509b3503576ee6fa9d94df917",
@@ -394,28 +394,28 @@
       "quality_issues": "Accurate, fluent, code/URLs/terms intact. 'playbook' left untranslated but acceptable."
     },
     "playbooks/supplemental/github-slack-development-digest/playbook.json": {
-      "source_sha256": "cadcc4c2759529b84bb584e85da64cc523c0c62169dfd507e173c9a406fcefa2",
+      "source_sha256": "227d5cb694dd28d470d8759ab3c1c75cffe60b06be3a0eae274cf6fc7b107f34",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 93,
+      "quality_issues": "Accurate and fluent; terminology intact. Minor: 'Agent Canvas' translated rather than kept as brand term."
+    },
+    "playbooks/supplemental/hermes-lemonade-server/README.md": {
+      "source_sha256": "96ed822dadd824fa87c396c381a0d2c800d1bd131cf31b87dabc7a5b123664d1",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 96,
+      "quality_issues": "Minor inconsistency: 'memory config' translated as '内存配置' (should be 记忆). Otherwise accurate, fluent, code/URLs intact."
+    },
+    "playbooks/supplemental/hermes-lemonade-server/playbook.json": {
+      "source_sha256": "ee566e209ac62529bfd653a29c4c539679c75ebc079b118b38650aa9169d92dd",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 88,
-      "quality_issues": "Inconsistent translation of 'Agent Canvas' (智能体画布 vs untranslated Agent Canvas) within same text."
-    },
-    "playbooks/supplemental/hermes-lemonade-server/README.md": {
-      "source_sha256": "1444ba3d7be38b361e9735089684339dd7a03269b1151ca1b95d585c23ced403",
-      "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/URLs intact. Minor: 'Setting the Memory Configuration' mistranslated as 内存 (memory/RAM) vs persistent memory context."
-    },
-    "playbooks/supplemental/hermes-lemonade-server/playbook.json": {
-      "source_sha256": "01c5c2cb48e2aaa834ee14c048274f1ae6a397d31e6180a941fb0f0202e680ea",
-      "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Inconsistent rendering: 'Hermes 智能体' vs 'Hermes Agent 自主'; minor redundancy but accurate overall."
+      "quality_issues": "Inconsistent translation of 'Hermes Agent' (智能体 vs Agent); otherwise accurate and fluent."
     },
     "playbooks/supplemental/lemonade-getting-started/README.md": {
       "source_sha256": "69b911e273fc0a41e1ae5784fafdcec53cbc23394f4835187d4361276146c48d",
@@ -434,28 +434,28 @@
       "quality_issues": "Accurate, fluent, terminology and code blocks intact; no notable issues."
     },
     "playbooks/supplemental/lemonade-getting-started/playbook.json": {
-      "source_sha256": "cbc16ac27ea4b0c5497f7edd6c6390c75afe9ebd13ca2d6ac4efbf53068e5ebc",
+      "source_sha256": "41d0fb7b23584afd7fece1358909108fa00da1390909782482a2587ec325e88b",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate and fluent; brand terms intact."
+      "quality_score": 94,
+      "quality_issues": "Accurate and fluent; minor awkwardness in sentence flow but fully adequate."
     },
     "playbooks/supplemental/llama-factory-finetuning/README.md": {
-      "source_sha256": "3d56daa8d9b4252395b59f7dff3b611b000cd977e09da4edaf234ec1b5310535",
+      "source_sha256": "f5ada1c364e9c7afef0f144ce8ea4045e178152dadc4a2dc97afed05ff14412d",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, terminology consistent; code/URLs intact. Minor: 'playbook' rendered variously as 教程/实践指南."
+      "quality_score": 94,
+      "quality_issues": "Accurate, fluent, code intact. Minor: half-width commas/colons used in GUI section instead of full-width Chinese punctuation; inconsistent terminology (实践指南 vs 教程)."
     },
     "playbooks/supplemental/llama-factory-finetuning/playbook.json": {
-      "source_sha256": "c745f5a9485bd81e4744aa707abf4104dd2dc612161180fb3effb2f6afb19636",
+      "source_sha256": "c42beb302fa441eece7f9996024c576d50736561904a066d6b3513d191c6ea22",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Inconsistent brand naming: LLaMA-Factory vs LLaMA Factory; otherwise accurate and fluent."
+      "quality_score": 92,
+      "quality_issues": "Brand rendered as 'LLaMA-Factory' with hyphen vs source 'LLaMA Factory'; otherwise accurate and fluent."
     },
     "playbooks/supplemental/ollama-getting-started/README.md": {
       "source_sha256": "b133d521254cda57f01bcf5009b654aa118a0ef804e173bd8d875d59d7df3bd8",
@@ -466,52 +466,52 @@
       "quality_issues": "Accurate, fluent, code/URLs intact. Untranslated prompt example string acceptable as literal input."
     },
     "playbooks/supplemental/ollama-getting-started/playbook.json": {
-      "source_sha256": "161bc0d7dbd6d1fafd1348292b583cbc05ad3c24cc7ac6b4e712deb112a034ce",
+      "source_sha256": "92862019cd1077a7ba9b6725132bdfdbcc20534620b1b746312a73df82cf46d5",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, terminology intact. Minor: em-dash spacing stylistic."
+      "quality_score": 95,
+      "quality_issues": "Accurate and fluent; minor stylistic nit with 'LLMs' rendered as full term."
     },
     "playbooks/supplemental/open-webui-chat/README.md": {
-      "source_sha256": "333176132810cec130f9c2208cebbad183b7ad64e1c4de7c7af67eacc75c0791",
-      "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent translation; code/URLs intact. Minor inconsistency: some UI terms translated, others left English (e.g., Admin Settings)."
-    },
-    "playbooks/supplemental/open-webui-chat/platform.md": {
-      "source_sha256": "1cc71fc518a4ba7e507047973d835456dc836155b3365f0e7fb64ed1f81d85cb",
-      "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, all code/URLs/brands intact. Minor: 'playbook' left untranslated but acceptable."
-    },
-    "playbooks/supplemental/open-webui-chat/playbook.json": {
-      "source_sha256": "ac23918dfa839eae36700c89aa6cfb5ab769b11818412e276dde94e0333b90c1",
+      "source_sha256": "4aaaef0e8b37b06d80e7c3064bdd29e21e762ca9014c0101382af7e5c5b8b3a5",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 90,
-      "quality_issues": "Inconsistent LLM translation (大语言模型 vs LLM); minor but acceptable."
+      "quality_issues": "Heading '## Starting Open WebUI Server' lost its markdown heading and merged into previous line; otherwise accurate and fluent."
+    },
+    "playbooks/supplemental/open-webui-chat/platform.md": {
+      "source_sha256": "ca53e6080386229b78d8966e4440a27c0e9a4ebdb047be5d4831689ff0c69747",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 96,
+      "quality_issues": "Accurate, fluent, all code/URLs/brands intact. Minor: 'playbook' left untranslated but acceptable."
+    },
+    "playbooks/supplemental/open-webui-chat/playbook.json": {
+      "source_sha256": "6e23fc9f60a35dcbc68bf19289de0f4a18347fa81e31fb312370357bf08e68c7",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 90,
+      "quality_issues": "Inconsistent LLM rendering (大语言模型 vs LLM), but accurate and fluent."
     },
     "playbooks/supplemental/openclaw-lemonade-server/README.md": {
-      "source_sha256": "aa345649c6f651372d3a513b3912b218385709cc6dbb76ad399cb38e1f02acab",
+      "source_sha256": "0a8f65695ef8d607b6a93e7afa8bdbeed7837aac2051129bfad89b3e1d638c0f",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 94,
+      "quality_issues": "Minor inconsistency: '沙箱'/'沙盒' used interchangeably; 'channels'/'渠道'/'频道' mixed. Otherwise accurate, fluent, code intact."
+    },
+    "playbooks/supplemental/openclaw-lemonade-server/playbook.json": {
+      "source_sha256": "2c71bf1b2e8bf335517b5d0b88c9d5fdc54bbea7ce4eb30b6cee06ed78bbcc6d",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 95,
-      "quality_issues": "Minor inconsistency: 'channel' rendered as both '渠道' and '频道'; otherwise accurate, fluent, code/markup intact."
-    },
-    "playbooks/supplemental/openclaw-lemonade-server/playbook.json": {
-      "source_sha256": "2eda777142172504fcd19bd41e854307b6a71a7e8fe6732970d83aa6a2a364b8",
-      "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate and fluent; minor stylistic phrasing in second sentence."
+      "quality_issues": "Accurate and fluent; terminology and brand names intact."
     },
     "playbooks/supplemental/openhands-getting-started/README.md": {
       "source_sha256": "3c1bf5d316a680c0024e9bc19c2b17422c9a375fe92c80fda391989b56a2eb54",
@@ -530,36 +530,36 @@
       "quality_issues": "Accurate, fluent, code/URLs/numbers intact. Minor: 'playbook' left untranslated, acceptable choice."
     },
     "playbooks/supplemental/openhands-getting-started/playbook.json": {
-      "source_sha256": "9485797a1467a62ed833c6cc78ee23855a1c12212672956cf6ae8f1a389c9601",
+      "source_sha256": "2556f2410daf98e75e71e69b10a16190f5c475176b38c7060cfc08eb1bca8de4",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 95,
-      "quality_issues": "Accurate, fluent; brand terms intact. Minor style: informal 你的 acceptable."
+      "quality_issues": "Accurate, fluent; brand terms and trademark intact. Minor stylistic repetition of 你的."
     },
     "playbooks/supplemental/pytorch-finetuning/README.md": {
-      "source_sha256": "35bac40d77ba3214575bc6a54d332d5799f06edd3f8bd30aeb59888a9e1816b1",
+      "source_sha256": "e095ab8e1e4ea907e2110bede0b205972e3897846b7341693840118c9dea43e4",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 95,
-      "quality_issues": "Accurate, fluent, consistent terminology; code/URLs/brands intact. Minor: 'RAM' sometimes rendered '内存' consistent but acceptable; no significant errors."
+      "quality_issues": "Accurate, fluent, code/URLs intact; minor terminology inconsistency (memory/RAM/内存 vs 显存); untranslated GitHub-only note per convention."
     },
     "playbooks/supplemental/pytorch-finetuning/playbook.json": {
-      "source_sha256": "97c8d90aaf3d13eef3f88b7d631c8ce50c2876feefe5794778cbeb79cf965483",
+      "source_sha256": "c83199c9bbb1a87a4d25994a48488fb8d61cd7a5fa8d67a87cd0fe7f1cfd2879",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 92,
-      "quality_issues": "Accurate and fluent; minor inconsistency expanding LLM only in second line."
+      "quality_issues": "Accurate, fluent; LLM acronym introduced without first-mention expansion but acceptable."
     },
     "playbooks/supplemental/pytorch-kernels/README.md": {
-      "source_sha256": "18375fa1e4859330014bb94d805e7e6420bb5bcc627622c8df07a64d3c044dcc",
+      "source_sha256": "0ade64135cbd7ee4adafec7f9fa05a347ed958cdc8a765163396dd8a10e86bc3",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 97,
-      "quality_issues": "Accurate, fluent, terminology consistent; code/URLs/numbers intact. Minor stylistic 演示/演练 inconsistency for 'Walkthrough'."
+      "quality_score": 95,
+      "quality_issues": "Minor heading-level inconsistency ('# 安装基础依赖项' should be ###); otherwise accurate, fluent, code/URLs intact."
     },
     "playbooks/supplemental/pytorch-kernels/platform.md": {
       "source_sha256": "c0fedbe76ab2f3e0008d66137de1b15393f70af2694785ffc467e6b54f170f6a",
@@ -570,20 +570,20 @@
       "quality_issues": "Accurate, fluent, code/URLs intact; minor: 'Desktop development with C++' is standard VS workload term but acceptable."
     },
     "playbooks/supplemental/pytorch-kernels/playbook.json": {
-      "source_sha256": "39f37c85bbdda166acfcb978e443c91ed5f8ff165dc71d9e556c9c823756e448",
+      "source_sha256": "52dfcf040acb7c974f066c0a33faf3ebf8b93c87c66e782bd95c13c7fa1d3e38",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 95,
-      "quality_issues": "Accurate, fluent; brand terms intact. 内核 acceptable but kernel could be 核函数."
+      "quality_issues": "Accurate, fluent; minor: 'kernel' as '内核' acceptable but '核函数' sometimes preferred in GPU context."
     },
     "playbooks/supplemental/speech2speech-translation/README.md": {
-      "source_sha256": "7176945f5cdf33a707d4a31805c21f3f690fa62023aa042c35b7deff25a07b1b",
+      "source_sha256": "327d7b7e58a65a002e13bc2c2ff268216a4650bfb6e3e4736f8b82b8a0bffbc7",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/URLs intact. Minor: 'Removes friction between translation and language barriers' slightly simplified."
+      "quality_score": 90,
+      "quality_issues": "Stray '# ' added before github-only comment tag; otherwise accurate, fluent, code intact."
     },
     "playbooks/supplemental/speech2speech-translation/platform.md": {
       "source_sha256": "594590b98fc8e24d4fc481dea81504dbf8ae3c6ab995e88070d68c50a84839d0",
@@ -594,20 +594,20 @@
       "quality_issues": "Accurate, fluent, code/numbers/brands intact; minor informal 'you' acceptable."
     },
     "playbooks/supplemental/speech2speech-translation/playbook.json": {
-      "source_sha256": "cd87a7ce822dfb4548d4f5c25b623dde41ddf7d632c13188393d3f2919dd877e",
+      "source_sha256": "773f4be5c16a8f91e2183cb7e3be70d72399c996c555fcabdf8660b837805069",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate and fluent; 'speech-to-speech' slightly literal but acceptable."
+      "quality_score": 95,
+      "quality_issues": "Accurate and fluent; minor stylistic repetition acceptable."
     },
     "playbooks/supplemental/unsloth-llms-finetuning/README.md": {
-      "source_sha256": "d26986aea36cb1030d15c43b980e1572ef7d8c4eeb7154ac0d646dede425ee84",
+      "source_sha256": "cc4e8f8e4a14b70cf0ac918ff2dbff0047cca57d360b507894abe6bc5c182f86",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 88,
-      "quality_issues": "One line 'Open a terminal and create a venv:' left untranslated; minor stray '好的' added. Code/URLs intact."
+      "quality_score": 90,
+      "quality_issues": "Untranslated GitHub-only note block; added stray '#'; inconsistent terminology (实践指南 vs 手册); otherwise accurate, code/URLs intact."
     },
     "playbooks/supplemental/unsloth-llms-finetuning/platform.md": {
       "source_sha256": "4725503ab96b16727c1e8a3be08c917dfee0be41adaad103dd70923785495cb1",
@@ -618,12 +618,12 @@
       "quality_issues": "Accurate, fluent; code/numbers/URLs intact. Minor: informal 'you' (你), untranslated 'playbook' acceptable per context."
     },
     "playbooks/supplemental/unsloth-llms-finetuning/playbook.json": {
-      "source_sha256": "ed347c1875b7c220d0485154453a5ce5cae8edb24660dfbae6768d47fa453b1a",
+      "source_sha256": "8b19571f4b96c6c42a4c46db4b40d6d4a402c3b69913c889b3deb7cc5ce867ed",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
-      "quality_score": 72,
-      "quality_issues": "Second line awkward phrasing; trademark symbol misplaced; '™' should follow LLMs/Unsloth not 大语言模型; reads unnaturally."
+      "quality_score": 78,
+      "quality_issues": "Second line awkward phrasing; trademark symbol misplaced from original position after LLMs"
     },
     "playbooks/supplemental/vllm-inference/README.md": {
       "source_sha256": "acc59b7a8652bc6d1269c1bcbf6c4f8bb8beb8956f38d6ea6814510156b1ef0f",
@@ -634,12 +634,12 @@
       "quality_issues": "Accurate, fluent, code/URLs intact; minor spacing before heading omitted but negligible."
     },
     "playbooks/supplemental/vllm-inference/playbook.json": {
-      "source_sha256": "aa506d474920e6567d19e4462c52b2d3709a20d70b2c19abbe83d8a479735ccc",
+      "source_sha256": "af4c485b63ead8166b0c222230bb9ed0d806e1a33c1552c8fd22a75d38a94587",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 92,
-      "quality_issues": "Accurate and fluent; 'serving' rendered as '服务' slightly less precise in ML context."
+      "quality_issues": "Accurate and fluent; 'serving' as '服务' slightly imprecise but acceptable."
     },
     "playbooks/supplemental/zenith-getting-started/README.md": {
       "source_sha256": "ce8b1c7f57c6e5e5a1a134643fc1ee5259ba6fe18e1dfd06ac99f293cc6f088e",
@@ -658,12 +658,60 @@
       "quality_issues": "Accurate, fluent, terminology consistent; code, numbers, URLs, brands intact. Minor stylistic nits only."
     },
     "playbooks/supplemental/zenith-getting-started/playbook.json": {
-      "source_sha256": "0ba67dd0de01b7a8a4ca4c1611a32ab18002bf6daf187e471422aca48eef1a04",
+      "source_sha256": "28d0b2a39af024fd2afb7b5a9130ebffe317b206a728ade61370042963b06e31",
       "prompt_version": "3",
       "model": "Claude-Sonnet-5",
       "judge_model": "Claude-Opus-4.8",
       "quality_score": 93,
-      "quality_issues": "Accurate and fluent; brands intact. Minor: 'Getting Started' rendered as '入门指南' slightly expands title."
+      "quality_issues": "Accurate, fluent; brand terms intact. Minor: 'serve' rendered naturally."
+    },
+    "playbooks/supplemental/thenoise-image-edit/README.md": {
+      "source_sha256": "cbffb31c08e10ae4ad6a45ea08805bbbf6dc39fe573cc9dee7bdddb54db864fd",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 94,
+      "quality_issues": "Minor: '9B' rendered as '90亿参数' inconsistently; otherwise accurate, fluent, code/URLs intact."
+    },
+    "playbooks/dependencies/uv.md": {
+      "source_sha256": "6633eec4c9d73aa4cdcf0597124faabdba5937c22ac85bdb81d3076df0148c4d",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 98,
+      "quality_issues": "Accurate, fluent, all code/URLs/markers intact."
+    },
+    "playbooks/supplemental/thenoise-image-edit/platform.md": {
+      "source_sha256": "6c70412dcbba4f45f608676f7e8253a30ce66b8379145fdb25dcf37821222a78",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 95,
+      "quality_issues": "Accurate, fluent, all code/URLs/brands intact. 'playbook' left untranslated but acceptable."
+    },
+    "playbooks/supplemental/thenoise-image-edit/playbook.json": {
+      "source_sha256": "416dbd511fda3f37415256cf15d4a3b5ccd304642b8478c6c573a8d58540f953",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 90,
+      "quality_issues": "Minor inconsistency: '图片' vs '图像' for images; otherwise accurate and fluent."
+    },
+    "playbooks/supplemental/microduck-rl/README.md": {
+      "source_sha256": "ad3b4696b9e90d86078ec2036fa0783ba1548e2fc26362e6a0f052f7c14c4e3d",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 90,
+      "quality_issues": "Accurate, fluent, terminology consistent. Minor: inconsistent punctuation (half-width commas early), untranslated IMPORTANT block (though source had @github-only tag)."
+    },
+    "playbooks/supplemental/microduck-rl/playbook.json": {
+      "source_sha256": "1757cc6cd4ff69d17c41eee426875776494240711a69f0eb05d5bdfe78fbf00b",
+      "prompt_version": "3",
+      "model": "Claude-Sonnet-5",
+      "judge_model": "Claude-Opus-4.8",
+      "quality_score": 94,
+      "quality_issues": "Accurate, fluent; 'checkpoint' as '检查点' acceptable but slightly literal in ML context"
     }
   }
 }

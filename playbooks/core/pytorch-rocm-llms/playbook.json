@@ -2,6 +2,7 @@
   "id": "pytorch-rocm-llms",
   "title": "Running LLMs on PyTorch with AMD ROCm™ Software",
   "description": "Learn to run powerful language models on your PC with PyTorch and AMD ROCm™ software to summarize documents quickly and easily.",
+  "video": "https://youtu.be/wHNg8kpZXjw",
   "time": 30,
   "supported_platforms": {
     "halo_box": [
