@@ -1,0 +1,142 @@
+# Copyright Advanced Micro Devices, Inc.
+#
+# SPDX-License-Identifier: MIT
+
+name: Agent Merge
+
+# Merges PRs, from people and from the fix agent, that passed everything:
+#   1. the security check and the review (agent-pr.yml) on the current changes;
+#   2. deterministic gates (merge_prefetch.py): no maintainer-only paths, the
+#      patch checks for agent PRs, required checks and hardware tests green,
+#      up to date with main;
+#   3. a final approver agent, a third model that sees the diff and the earlier verdicts.
+# Each PR carries a sticky "Merge status" comment saying what it waits for.
+# AGENT_AUTOMERGE=off keeps everything except the merge itself; agent-hold on a PR stops it.
+
+on:
+  schedule:
+    - cron: '45 * * * *'
+  workflow_run:
+    workflows: ['Test Playbooks (OrchestrAI)', 'Validate Playbooks', 'Check Website', 'Playbook Test Tooling']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'One PR number (empty = every open PR)'
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: agent-merge
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Deterministic gates
+    if: github.repository == 'amd/playbooks'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write        # update-branch
+      pull-requests: write
+      issues: write
+      actions: write         # start required checks on agent branches
+    outputs:
+      matrix: ${{ steps.gate.outputs.matrix }}
+      count: ${{ steps.gate.outputs.count }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AGENT_AUTOMERGE: ${{ vars.AGENT_AUTOMERGE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check every open PR
+        id: gate
+        env:
+          PR: ${{ inputs.pr }}
+        run: python3 .github/scripts/agent/merge_prefetch.py ${PR:+--pr "$PR"} --out .merge-in
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.gate.outputs.count != '0'
+        with:
+          name: merge-in
+          path: .merge-in
+          retention-days: 3
+          include-hidden-files: true
+
+  approve:
+    name: Final approver (#${{ matrix.pr }})
+    needs: gate
+    if: needs.gate.result == 'success' && needs.gate.outputs.count != '0'
+    runs-on: ${{ vars.AGENT_RUNNER || vars.ORCHESTRAI_WAIT_RUNNER }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        pr: ${{ fromJSON(needs.gate.outputs.matrix) }}
+    env:
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_APPROVER_MODEL: ${{ vars.AGENT_APPROVER_MODEL }}
+      AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: merge-in
+          path: ${{ runner.temp }}/merge-in
+      - name: Ask the final approver
+        env:
+          AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
+          N: ${{ matrix.pr }}
+        run: |
+          python3 .github/scripts/agent/gateway.py mask
+          mkdir -p "$RUNNER_TEMP/merge-out"
+          python3 .github/scripts/agent/merge_approve.py --pr "$RUNNER_TEMP/merge-in/$N/pr.json" \
+            --out "$RUNNER_TEMP/merge-out/decision-$N.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: merge-decision-${{ matrix.pr }}
+          path: ${{ runner.temp }}/merge-out
+          retention-days: 7
+
+  act:
+    name: Merge or hold
+    needs: [gate, approve]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AGENT_AUTOMERGE: ${{ vars.AGENT_AUTOMERGE }}
+      AGENT_MERGE_METHOD: ${{ vars.AGENT_MERGE_METHOD }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: merge-decision-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/merge-out
+      - name: Act on each decision
+        run: |
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/merge-out/decision-*.json; do
+            python3 .github/scripts/agent/merge_act.py --decision "$f" || echo "::warning::acting on $(basename "$f") failed"
+          done

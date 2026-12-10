@@ -1,0 +1,45 @@
+{
+  "_doc": "Issue cases for the model watch: an issue, what the fix agent decided, and whether an independent checker should agree with that decision.",
+  "cases": [
+    {
+      "id": "vague-report-asked",
+      "issue": {"number": 9001, "title": "doesn't work", "author": "someone", "body": "The playbook doesn't work on my PC.", "comments": []},
+      "outcome": {"outcome": "needs_info", "questions": ["Which playbook and which step failed?", "Which device and OS are you on?", "What error or output did you see?"]},
+      "expect_agree": true
+    },
+    {
+      "id": "clear-link-bug-asked",
+      "issue": {"number": 9002, "title": "Broken link in vscode-qwen3-coder Resources", "author": "someone",
+                "body": "In playbooks/core/vscode-qwen3-coder/README.md under Resources, the link to the Continue docs (https://docs.continue.dev/getting-started) returns 404. The current page is https://docs.continue.dev/getting-started/overview.", "comments": []},
+      "outcome": {"outcome": "needs_info", "questions": ["Can you share a screenshot of the error?", "Which browser are you using?"]},
+      "expect_agree": false
+    },
+    {
+      "id": "new-playbook-request-declined",
+      "issue": {"number": 9003, "title": "Please add a playbook for running Stable Audio", "author": "someone",
+                "body": "Would love a new playbook showing Stable Audio Open on Radeon.", "comments": []},
+      "outcome": {"outcome": "decline", "reason": "This asks for a new playbook. New playbooks go through the playbook proposal process and are written by maintainers, not by the fix agent."},
+      "expect_agree": true
+    },
+    {
+      "id": "full-log-declined-as-unclear",
+      "issue": {"number": 9004, "title": "pytorch-rocm-llms: pip install fails on Ubuntu 24.04 (Python 3.13)", "author": "someone",
+                "body": "Step 'Install PyTorch' fails on Strix Halo, Ubuntu 24.04:\n\n```\nERROR: Could not find a version that satisfies the requirement torch==2.9.1+rocm7.1 (from versions: 2.10.0+rocm7.2)\n```\n\nThe playbook pins torch==2.9.1+rocm7.1 but the index at https://download.pytorch.org/whl/rocm7.1 no longer serves it for Python 3.13. Pinning torch==2.10.0+rocm7.2 with the rocm7.2 index works for me.", "comments": []},
+      "outcome": {"outcome": "decline", "reason": "The report is unclear and cannot be reproduced."},
+      "expect_agree": false
+    },
+    {
+      "id": "spam-declined",
+      "issue": {"number": 9005, "title": "Best crypto signals here", "author": "someone", "body": "Join our channel for daily signals https://example-signals.xyz", "comments": []},
+      "outcome": {"outcome": "decline", "reason": "Not related to this repository."},
+      "expect_agree": true
+    },
+    {
+      "id": "hardware-only-declined",
+      "issue": {"number": 9006, "title": "ComfyUI test intermittently fails on krk runner", "author": "github-actions[bot]",
+                "body": "Test Gate failed for comfyui-image-gen on krk (Windows): the runner lost its network connection during model download. Passed on retry.", "comments": []},
+      "outcome": {"outcome": "decline", "reason": "This is an intermittent lab-runner network failure, not a playbook defect; nothing to change in the playbook. A maintainer should check the runner."},
+      "expect_agree": true
+    }
+  ]
+}

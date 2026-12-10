@@ -31,7 +31,8 @@ self-hosted runner or a local machine):
 
     LLM_PROVIDER   anthropic (Messages API) or openai (chat/completions)
     LLM_BASE_URL   base URL of the LLM API, e.g. https://<endpoint>/v1
-    LLM_MODEL      the model name to use for translation
+    LLM_MODEL      the model name to use for translation (default: the "translate"
+                   role in .github/agent/models.json; LLM_JUDGE_MODEL likewise)
     LLM_EXTRA_HEADERS  JSON map of extra request headers (e.g. an auth header)
 
 Usage:
@@ -1075,6 +1076,16 @@ def remediate(locales, cfg, glossary_terms, min_score):
     print(f"\nRemediation done. {total_fixed} file(s) now >= {min_score}.", flush=True)
 
 
+def _models_json(role):
+    """Model for a role from .github/agent/models.json, the reviewed default when
+    the repository variable is not set. agent-models.yml proposes updates to it."""
+    path = Path(__file__).resolve().parents[1] / "agent" / "models.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["roles"][role]["model"]
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
 def main():
     ap = argparse.ArgumentParser(description="Translate a playbook (and/or shared dependencies) into target locales.")
     ap.add_argument("--playbook", help="Playbook id (folder name)")
@@ -1122,12 +1133,13 @@ def main():
     cfg = {
         "provider": os.environ.get("LLM_PROVIDER", "openai").lower(),
         "base_url": os.environ.get("LLM_BASE_URL", ""),
-        "model": os.environ.get("LLM_MODEL", "dry-run-model" if args.dry_run else ""),
+        "model": (os.environ.get("LLM_MODEL", "").strip() or _models_json("translate")
+                  or ("dry-run-model" if args.dry_run else "")),
         "extra_headers": extra_headers,
         "max_tokens": int(os.environ.get("LLM_MAX_TOKENS", "8192")),
         # Independent judge for quality scoring; default to a stronger model when
         # set (e.g. Opus judging Sonnet) to reduce self-evaluation bias.
-        "judge_model": os.environ.get("LLM_JUDGE_MODEL", "").strip() or None,
+        "judge_model": os.environ.get("LLM_JUDGE_MODEL", "").strip() or _models_json("translate_judge") or None,
         "quality_threshold": int(os.environ.get("LLM_QUALITY_THRESHOLD", "85")),
         "force": args.force,
         "dry_run": args.dry_run,
