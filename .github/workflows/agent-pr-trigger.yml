@@ -1,0 +1,26 @@
+# Copyright Advanced Micro Devices, Inc.
+#
+# SPDX-License-Identifier: MIT
+
+name: Agent PR Trigger
+
+# Starts the agent checks (agent-pr.yml) soon after a PR opens or changes.
+# This job runs PR-triggered and therefore holds nothing: no secrets, no token
+# scopes, no checkout. agent-pr.yml runs from main on workflow_run, matches the
+# PR by its head commit, and reads the PR only through the API.
+# A fork PR waiting for workflow approval is picked up by agent-pr.yml's hourly sweep.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  note:
+    name: Request agent checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Record the head commit
+        run: echo "agent checks requested for ${{ github.event.pull_request.head.sha }}"

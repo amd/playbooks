@@ -1,0 +1,231 @@
+# Copyright Advanced Micro Devices, Inc.
+#
+# SPDX-License-Identifier: MIT
+
+name: Agent Fix
+
+# Nightly fix agent. For every open issue it can act on (see select_issues.py),
+# Claude Code reads the issue and the repository and either edits playbook
+# content, asks for information, or declines. A different model then checks a
+# decline or a question; a deterministic gate checks every patch; and a PR is
+# opened for each fix. The PR then goes through agent-pr.yml (security check and
+# review) and agent-merge.yml (tests and a final approver). Operator guide:
+# .github/agent/README.md.
+#
+# Trust boundaries: the job holding the gateway key (`fix`) has no GitHub token
+# scopes, no shell tool and runs only code from main. No job runs on an event a
+# stranger can trigger: `issues: labeled` needs triage access to apply a label.
+
+on:
+  schedule:
+    - cron: '0 7 * * *'   # after the 01:00 UTC device nightly has released the runner pool
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: 'One issue number (empty = every issue the agent can act on)'
+        required: false
+        type: string
+      dry_run:
+        description: 'Run the agent and the checks, but post and push nothing'
+        required: false
+        type: boolean
+        default: false
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  # Labels other than agent-fix get a throwaway group so they never displace a queued run.
+  group: >-
+    agent-fix-${{ (github.event_name == 'issues' && github.event.label.name != 'agent-fix')
+      && format('ignored-{0}', github.run_id)
+      || github.event.issue.number || inputs.issue || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: Select issues
+    if: >-
+      github.repository == 'amd/playbooks' && vars.AGENT_FIX != 'off' &&
+      (github.event_name != 'issues' || github.event.label.name == 'agent-fix') &&
+      (github.event_name == 'issues' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+      count: ${{ steps.pick.outputs.count }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Pick issues
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number || inputs.issue }}
+        run: python3 .github/scripts/agent/select_issues.py ${ISSUE:+--issue "$ISSUE"} --out .agent-in
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.pick.outputs.count != '0'
+        with:
+          name: agent-in
+          path: .agent-in
+          retention-days: 3
+          include-hidden-files: true
+
+  fix:
+    name: Fix agent (#${{ matrix.issue }})
+    needs: select
+    if: needs.select.result == 'success' && needs.select.outputs.count != '0'
+    runs-on: ${{ vars.AGENT_RUNNER }}  # no fallback: an unset variable fails the job instead of moving the key to a shared runner
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Concurrency on the shared runner pool, not a limit on how many issues are handled.
+      max-parallel: 4
+      matrix:
+        issue: ${{ fromJSON(needs.select.outputs.matrix) }}
+    env:
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT_MODEL_FALLBACK: ${{ vars.AGENT_MODEL_FALLBACK }}
+      AGENT_LLM_BASE_URL: ${{ vars.AGENT_LLM_BASE_URL || 'https://llm-api.amd.com/Anthropic' }}
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_ISSUE_CHECK_MODEL: ${{ vars.AGENT_ISSUE_CHECK_MODEL }}
+      AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
+      CLAUDE_CODE_VERSION: ${{ vars.CLAUDE_CODE_VERSION }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: agent-in
+          path: ${{ runner.temp }}/agent-in
+      - name: Stage the issue
+        env:
+          N: ${{ matrix.issue }}
+        run: |
+          mkdir -p .agent-in .agent-out
+          cp "$RUNNER_TEMP/agent-in/$N/issue.json" .agent-in/issue.json
+          printf '.agent-in/\n.agent-out/\n' >> .git/info/exclude
+          git rev-parse HEAD > "$RUNNER_TEMP/base_sha"
+          # The agent can edit the checkout, so every script that runs after it
+          # starts, and the prompt, come from this copy taken before it starts.
+          T="$RUNNER_TEMP/agent-tools"
+          mkdir -p "$T"
+          cp -r .github/scripts/agent/. "$T/"
+          cp .github/agent/fix-prompt.md .github/agent/issue-check-prompt.md .github/agent/roles.json "$T/"
+          cp .claude/skills/issue-response/SKILL.md "$T/skill-issue-response.md"
+          { echo "AGENT_TOOLS=$T"; echo "AGENT_PROMPT_DIR=$T"; } >> "$GITHUB_ENV"
+      - name: Install Claude Code
+        run: echo "CLAUDE_BIN=$(bash .github/scripts/agent/install_claude.sh)" >> "$GITHUB_ENV"
+      - name: Run the fix agent
+        id: agent
+        env:
+          AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
+          AGENT_DENY_ABS: ${{ runner.temp }}
+        run: |
+          {
+            cat "$AGENT_TOOLS/fix-prompt.md"
+            printf '\n\nThe issue to work on is #%s; its data is in .agent-in/issue.json.\n' "${{ matrix.issue }}"
+          } > "$RUNNER_TEMP/prompt.md"
+          bash "$AGENT_TOOLS/run_claude.sh" "$RUNNER_TEMP/prompt.md" "$RUNNER_TEMP/claude-result.json" 60
+      - name: Independent check of a decline or question
+        if: steps.agent.outcome == 'success'
+        env:
+          AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
+        run: |
+          python3 "$AGENT_TOOLS/gateway.py" mask
+          python3 "$AGENT_TOOLS/issue_check.py" --issue "$RUNNER_TEMP/agent-in/${{ matrix.issue }}/issue.json" \
+            --outcome .agent-out/outcome.json --out "$RUNNER_TEMP/issue-check.json" || true
+      - name: Collect the result
+        if: always() && env.AGENT_TOOLS != ''
+        env:
+          N: ${{ matrix.issue }}
+          AGENT_OK: ${{ steps.agent.outcome }}
+          AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
+        run: |
+          python3 "$AGENT_TOOLS/gateway.py" mask
+          OUT="$RUNNER_TEMP/agent-result/$N"
+          mkdir -p "$OUT"
+          cp "$RUNNER_TEMP/agent-in/$N/issue.json" "$OUT/"
+          cp "$RUNNER_TEMP/base_sha" "$OUT/"
+          # Only a run that finished on the requested model is published.
+          if [ "$AGENT_OK" = success ]; then
+            git add -A
+            git diff --cached --binary > "$OUT/patch.diff"
+            cp .agent-out/outcome.json "$OUT/" 2>/dev/null || true
+            cp "$RUNNER_TEMP/issue-check.json" "$OUT/" 2>/dev/null || true
+          else
+            : > "$OUT/patch.diff"
+          fi
+          # Nothing that contains the gateway key leaves this job.
+          if ! python3 "$AGENT_TOOLS/gateway.py" scan "$OUT"/*; then
+            echo "::error::The agent output contained a credential; discarded."
+            rm -f "$OUT/patch.diff" "$OUT/outcome.json" "$OUT/issue-check.json"
+            : > "$OUT/patch.diff"
+            echo '{"outcome":"decline","reason":"The automated attempt was discarded by a safety check. A maintainer should look at this issue."}' > "$OUT/outcome.json"
+          fi
+          echo "patch: $(wc -l < "$OUT/patch.diff") lines"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && env.AGENT_TOOLS != ''
+        with:
+          name: agent-result-${{ matrix.issue }}
+          path: ${{ runner.temp }}/agent-result
+          retention-days: 7
+
+  publish:
+    name: Verify and publish
+    needs: [select, fix]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AGENT_DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          # The patch is applied and checked in this checkout: keep the write token out of .git/config.
+          # publish.py hands it to the one `git push` that needs it.
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: agent-result-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/agent-results
+      - name: Verify each patch and publish
+        run: |
+          set -u
+          for dir in "$RUNNER_TEMP"/agent-results/*/; do
+            [ -f "$dir/issue.json" ] || continue
+            git checkout -q --force main && git clean -fdq
+            # Only a commit from main's history may be checked out and have its scripts run.
+            base="$(cat "$dir/base_sha")"
+            if ! git merge-base --is-ancestor "$base" main 2>/dev/null; then
+              echo "::warning::$(basename "$dir"): base_sha is not on main; skipped"
+              continue
+            fi
+            git checkout -q "$base"
+            # The deterministic gate: runs main's checks on main plus the patch.
+            env -u GH_TOKEN python3 .github/scripts/agent/verify_patch.py --patch "$dir/patch.diff" --out "$dir/verdict.json" \
+              > /dev/null || echo '{"status":"reject","reasons":["verification crashed"],"human":[],"files":[],"playbooks":[],"changed_lines":0}' > "$dir/verdict.json"
+            git checkout -q --force main && git clean -fdq
+            python3 .github/scripts/agent/publish.py --results "$dir" || echo "::warning::publishing $(basename "$dir") failed"
+          done

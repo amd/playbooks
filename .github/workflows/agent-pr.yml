@@ -1,0 +1,153 @@
+# Copyright Advanced Micro Devices, Inc.
+#
+# SPDX-License-Identifier: MIT
+
+name: Agent PR Checks
+
+# Two independent agents check every open PR, from people and from the fix agent
+# alike: a security check and a review, each by a model that did not write the
+# change. The result is a sticky comment, the agent/gate commit status (failure
+# blocks; success unblocks) and, on PRs from people, an approving or
+# changes-requested review. Merging is decided in agent-merge.yml.
+#
+# PR code is never checked out or run here; the diff is read through the API.
+# The job holding the gateway key has no GitHub token scopes.
+
+on:
+  workflow_run:
+    workflows: ['Agent PR Trigger']
+    types: [completed]
+  schedule:
+    - cron: '15 0,6-23 * * *'   # hourly sweep, clear of the 01:00-06:00 UTC device nightly
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'One PR number (empty = every PR that needs a check)'
+        required: false
+        type: string
+      force:
+        description: 'Check again even if the current changes were already checked'
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: agent-pr-${{ github.event.workflow_run.head_sha || inputs.pr || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  prefetch:
+    name: Select PRs
+    if: github.repository == 'amd/playbooks' && vars.AGENT_PR_CHECKS != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+      count: ${{ steps.pick.outputs.count }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Pick PRs
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          FORCE: ${{ inputs.force }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          ARGS=()
+          [ -n "$PR" ] && ARGS+=(--pr "$PR")
+          [ -n "$HEAD_SHA" ] && ARGS+=(--head-sha "$HEAD_SHA")
+          [ "$FORCE" = "true" ] && ARGS+=(--force)
+          python3 .github/scripts/agent/pr_prefetch.py "${ARGS[@]}" --out .pr-in
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.pick.outputs.count != '0'
+        with:
+          name: pr-in
+          path: .pr-in
+          retention-days: 3
+          include-hidden-files: true
+
+  check:
+    name: Security check and review (#${{ matrix.pr }})
+    needs: prefetch
+    if: needs.prefetch.result == 'success' && needs.prefetch.outputs.count != '0'
+    runs-on: ${{ vars.AGENT_RUNNER }}  # no fallback: an unset variable fails the job instead of moving the key to a shared runner
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        pr: ${{ fromJSON(needs.prefetch.outputs.matrix) }}
+    env:
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_REVIEW_MODEL: ${{ vars.AGENT_REVIEW_MODEL }}
+      AGENT_SECURITY_MODEL: ${{ vars.AGENT_SECURITY_MODEL }}
+      AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: pr-in
+          path: ${{ runner.temp }}/pr-in
+      - name: Run the two checker agents
+        env:
+          AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
+          N: ${{ matrix.pr }}
+        run: |
+          python3 .github/scripts/agent/gateway.py mask
+          mkdir -p "$RUNNER_TEMP/pr-out"
+          python3 .github/scripts/agent/pr_check.py --pr "$RUNNER_TEMP/pr-in/$N/pr.json" \
+            --out "$RUNNER_TEMP/pr-out/check-$N.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pr-check-${{ matrix.pr }}
+          path: ${{ runner.temp }}/pr-out
+          retention-days: 7
+
+  post:
+    name: Post results
+    needs: [prefetch, check]
+    if: ${{ !cancelled() && needs.prefetch.result == 'success' && needs.prefetch.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      statuses: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: pr-check-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/pr-out
+      - name: Post each result
+        run: |
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/pr-out/check-*.json; do
+            python3 .github/scripts/agent/pr_post.py --check "$f" || echo "::warning::posting $(basename "$f") failed"
+          done
+      - name: Hand over to the merge workflow
+        run: gh workflow run agent-merge.yml --repo "$GITHUB_REPOSITORY" --ref main

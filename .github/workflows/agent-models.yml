@@ -1,0 +1,132 @@
+# Copyright Advanced Micro Devices, Inc.
+#
+# SPDX-License-Identifier: MIT
+
+name: Agent Model Watch
+
+# Weekly (Saturdays): lists the models on the AMD LLM gateway. When a model is new (or a
+# current one disappeared), and on the first run of every month, it evaluates
+# the shortlisted models on this repository's own tasks for every role (fix
+# agent, security check, review, final approver, issue check, translation,
+# translation judge). Model choice lives only in repository variables, which a
+# workflow cannot change, so when a model clearly beats the current one the
+# "[agent] model watch" issue gets the needs-human label and a comment with the
+# `gh variable set` commands for a maintainer to run. See .github/agent/README.md.
+
+on:
+  schedule:
+    - cron: '0 12 * * 6'   # Saturday, clear of the 01:00-07:00 UTC device nightly and the 07:00 fix run
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Evaluate even if no model is new'
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: agent-models
+  cancel-in-progress: false
+
+jobs:
+  state:
+    name: Read last run
+    if: github.repository == 'amd/playbooks' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Models seen so far
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/state"
+          cd .github/scripts/agent && python3 model_publish.py seen-out "$RUNNER_TEMP/state/seen.txt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: model-watch-state
+          path: ${{ runner.temp }}/state
+          retention-days: 3
+
+  evaluate:
+    name: Inventory and evaluate
+    needs: state
+    if: needs.state.result == 'success'
+    runs-on: ${{ vars.AGENT_RUNNER }}  # no fallback: an unset variable fails the job instead of moving the key to a shared runner
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    env:
+      AGENT_LLM_BASE_URL: ${{ vars.AGENT_LLM_BASE_URL || 'https://llm-api.amd.com/Anthropic' }}
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
+      CLAUDE_CODE_VERSION: ${{ vars.CLAUDE_CODE_VERSION }}
+      PYTHONUTF8: '1'
+      # The models that actually run (see .github/agent/roles.json).
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT_SECURITY_MODEL: ${{ vars.AGENT_SECURITY_MODEL }}
+      AGENT_REVIEW_MODEL: ${{ vars.AGENT_REVIEW_MODEL }}
+      AGENT_APPROVER_MODEL: ${{ vars.AGENT_APPROVER_MODEL }}
+      AGENT_ISSUE_CHECK_MODEL: ${{ vars.AGENT_ISSUE_CHECK_MODEL }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      LLM_JUDGE_MODEL: ${{ vars.LLM_JUDGE_MODEL }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: model-watch-state
+          path: ${{ runner.temp }}/state
+      - name: Install Claude Code
+        run: echo "CLAUDE_BIN=$(bash .github/scripts/agent/install_claude.sh)" >> "$GITHUB_ENV"
+      - name: Evaluate
+        env:
+          AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
+          FORCE: ${{ inputs.force }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 .github/scripts/agent/gateway.py mask
+          # The first scheduled run of each month re-evaluates even with nothing new, to catch drift.
+          if [ "$FORCE" = "true" ] || { [ "$EVENT" = schedule ] && [ "$(date -u +%-d)" -le 7 ]; }; then F=--force; fi
+          python3 .github/scripts/agent/model_watch.py --seen "$RUNNER_TEMP/state/seen.txt" \
+            --out "$RUNNER_TEMP/model-watch" ${F:-}
+          # Nothing that contains the gateway key leaves this job.
+          python3 .github/scripts/agent/gateway.py scan "$RUNNER_TEMP"/model-watch/*
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: model-watch
+          path: ${{ runner.temp }}/model-watch
+          retention-days: 30
+
+  publish:
+    name: Report and propose
+    needs: evaluate
+    if: needs.evaluate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: model-watch
+          path: ${{ runner.temp }}/model-watch
+      - name: Update the tracking issue; flag a maintainer when a model should change
+        run: cd .github/scripts/agent && python3 model_publish.py publish --dir "$RUNNER_TEMP/model-watch"

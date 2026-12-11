@@ -1,0 +1,108 @@
+# Copyright Advanced Micro Devices, Inc.
+#
+# SPDX-License-Identifier: MIT
+
+name: Agent Canary
+
+# Proves the agent setup works before it is trusted, and weekly after that:
+# the runner reaches the gateway, Claude Code installs, every model answers,
+# and the model that answers is the one requested. On failure it opens (or
+# updates) one tracking issue; on success it closes that issue.
+
+on:
+  schedule:
+    - cron: '30 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Probe runner and models
+    runs-on: ${{ vars.AGENT_RUNNER }}  # no fallback: an unset variable fails the job instead of moving the key to a shared runner
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT_LLM_BASE_URL: ${{ vars.AGENT_LLM_BASE_URL || 'https://llm-api.amd.com/Anthropic' }}
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
+      CLAUDE_CODE_VERSION: ${{ vars.CLAUDE_CODE_VERSION }}
+      AGENT_REVIEW_MODEL: ${{ vars.AGENT_REVIEW_MODEL }}
+      AGENT_SECURITY_MODEL: ${{ vars.AGENT_SECURITY_MODEL }}
+      AGENT_APPROVER_MODEL: ${{ vars.AGENT_APPROVER_MODEL }}
+      AGENT_ISSUE_CHECK_MODEL: ${{ vars.AGENT_ISSUE_CHECK_MODEL }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      LLM_JUDGE_MODEL: ${{ vars.LLM_JUDGE_MODEL }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Runner tools
+        run: |
+          for t in git python3 curl jq node npm docker sudo gh; do
+            printf '%-8s %s\n' "$t" "$(command -v "$t" || echo missing)"
+          done
+          uname -a
+      - name: Install Claude Code
+        run: |
+          echo "CLAUDE_BIN=$(bash .github/scripts/agent/install_claude.sh)" >> "$GITHUB_ENV"
+      - name: Claude Code answers on the requested model
+        env:
+          AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
+        run: |
+          "$CLAUDE_BIN" --version
+          echo "Reply with exactly the word ok and nothing else." > "$RUNNER_TEMP/p.md"
+          bash .github/scripts/agent/run_claude.sh "$RUNNER_TEMP/p.md" "$RUNNER_TEMP/r.json" 2
+          python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print('reply:', repr(r.get('result','')[:40])); print('models:', sorted(r.get('modelUsage',{})))" "$RUNNER_TEMP/r.json"
+      - name: Checker models answer
+        env:
+          AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
+        run: |
+          python3 .github/scripts/agent/gateway.py mask
+          rc=0
+          for role in security review approver issue translate translate_judge; do
+            m=$(python3 .github/scripts/agent/models.py "$role") || { rc=1; continue; }
+            echo "$role: $m"
+            python3 .github/scripts/agent/llm.py --probe "$m" || rc=1
+          done
+          exit $rc
+      - name: Claude Code version is pinned
+        if: ${{ !cancelled() && env.CLAUDE_BIN != '' }}
+        run: |
+          installed=$("$CLAUDE_BIN" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          if ! [[ "$CLAUDE_CODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Pin the CLI: set the repository variable CLAUDE_CODE_VERSION to an exact version (this run installed $installed)."
+            exit 1
+          fi
+          echo "pinned $CLAUDE_CODE_VERSION, installed $installed"
+
+  report:
+    name: Report
+    needs: probe
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESULT: ${{ needs.probe.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open, update or close the tracking issue
+        run: |
+          TITLE="[agent] canary failing"
+          N=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // ""')
+          if [ "$RESULT" = "success" ]; then
+            [ -n "$N" ] && gh issue close "$N" -R "$GITHUB_REPOSITORY" --comment "Canary passed: $RUN_URL"
+            exit 0
+          fi
+          if [ -n "$N" ]; then
+            gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body "Still failing ($RESULT): $RUN_URL"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --label needs-human \
+              --body "The agent canary failed ($RESULT): $RUN_URL. The agent workflows cannot be trusted until it passes. See .github/agent/README.md."
+          fi
