@@ -21,9 +21,13 @@ import json
 import re
 from pathlib import Path
 
-from common import (BOT, BRANCH_PREFIX, CHECK_MARKER, LABEL_REVIEW_SKIP, REPO, diff_fingerprint, gh, labels_of, log,
-                    maintainer_only, marker_line, own_comments, paginate, summary, write_output)
+import verify_patch
 
+from common import (BOT, BRANCH_PREFIX, CHECK_MARKER, LABEL_REVIEW_SKIP, REPO, attribution_findings, diff_fingerprint,
+                    gh, is_writer, labels_of, log, maintainer_only, marker_line, own_comments, paginate, summary,
+                    write_output)
+
+FEEDBACK_LIMIT = 3000
 MAX_DIFF = 200_000
 MAX_FILES = 3000   # GET /pulls/N/files stops here; a bigger PR cannot be fingerprinted reliably
 MATRIX_LIMIT = 250  # GitHub Actions matrix maximum is 256; the rest wait for the next sweep
@@ -36,6 +40,30 @@ def checked_fingerprints(n: int) -> set[str]:
         m = FP_RE.match(marker_line(c["body"]))
         if m:
             out.add(m.group(1))
+    return out
+
+
+def maintainer_feedback(n: int) -> list[dict]:
+    """What people with write access already asked for on this PR: their reviews and
+    inline comments, the newest 30, oldest first. The reviewer must check the current
+    diff against it. If the history is too long to read whole, the last entry says so."""
+    out, cut = [], False
+    reviews = paginate(f"/repos/{REPO}/pulls/{n}/reviews", limit=FEEDBACK_LIMIT)
+    inline = paginate(f"/repos/{REPO}/pulls/{n}/comments", limit=FEEDBACK_LIMIT)
+    cut = len(reviews) >= FEEDBACK_LIMIT or len(inline) >= FEEDBACK_LIMIT
+    for r in reviews:
+        if r["user"]["login"] != BOT and (r.get("body") or r["state"] == "CHANGES_REQUESTED") and \
+                is_writer(r["user"]["login"]):
+            out.append({"kind": "review", "state": r["state"], "author": r["user"]["login"],
+                        "body": (r.get("body") or "")[:2000], "at": r.get("submitted_at")})
+    for c in inline:
+        if c["user"]["login"] != BOT and is_writer(c["user"]["login"]):
+            out.append({"kind": "inline", "author": c["user"]["login"], "path": c.get("path"),
+                        "body": (c.get("body") or "")[:1000], "at": c.get("created_at")})
+    out = sorted(out, key=lambda x: x.get("at") or "")[-30:]
+    if cut:
+        out.append({"kind": "note", "body": f"This PR has over {FEEDBACK_LIMIT} reviews or inline comments; "
+                    "older maintainer feedback may be missing. Do not set merge_ok.", "at": None})
     return out
 
 
@@ -57,6 +85,7 @@ def bundle(pr: dict, files: list[dict], fp: str) -> dict:
             linked.append({"number": issue["number"], "title": issue["title"],
                            "body": (issue.get("body") or "")[:8000]})
     paths = [f["filename"] for f in files]
+    truncated = not whole or len(diff) > MAX_DIFF or len(files) >= MAX_FILES
     return {
         "number": pr["number"],
         "url": pr["html_url"],
@@ -73,8 +102,12 @@ def bundle(pr: dict, files: list[dict], fp: str) -> dict:
                    "deletions": f["deletions"]} for f in files],
         "maintainer_only_paths": maintainer_only(paths),
         "diff": diff[:MAX_DIFF],
-        "diff_truncated": not whole or len(diff) > MAX_DIFF or len(files) >= MAX_FILES,
+        "diff_truncated": truncated,
         "linked_issues": linked,
+        "maintainer_feedback": maintainer_feedback(pr["number"]),
+        # The same deterministic content checks the fix agent's patches get (verify_patch.py),
+        # for every PR: each finding means a maintainer has to merge it.
+        "automatic_findings": ([] if truncated else verify_patch.scan_diff(diff)) + attribution_findings(pr["number"], pr.get("body")),
     }
 
 

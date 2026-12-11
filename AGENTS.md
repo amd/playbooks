@@ -6,6 +6,21 @@ Rules for any AI coding agent working in this repository: the automated agents i
 
 Step-by-step guides ("playbooks") for running AI workloads on AMD hardware. Each playbook is a folder under `playbooks/core/` or `playbooks/supplemental/` with a `README.md` and a `playbook.json`. Shared setup steps live in `playbooks/dependencies/`. Commands inside `<!-- @test -->` blocks are run on real lab machines by CI, so a playbook is code as much as prose.
 
+## Skills
+
+Task guides live in `.claude/skills/` and load automatically in Claude Code. Other agents can read them as plain Markdown.
+
+| Skill | For |
+|---|---|
+| `playbook-authoring` | Writing or editing a playbook |
+| `issue-response` | Triaging and replying to an issue |
+| `pr-triage` | Working through open PRs with the merge bar the automation uses |
+| `ci-failure-triage` | Diagnosing a failed playbook test run |
+| `translation` | The zh-CN translation pipeline |
+| `agent-ops` | Running, pausing and debugging the agent automation |
+
+The automation follows them too: the fix agent reads `playbook-authoring` and `issue-response`, the reviewer gets `playbook-authoring`, and the issue checker gets `issue-response`. Changes to them need a maintainer.
+
 ## Where you may edit
 
 - Playbook content: `playbooks/core/`, `playbooks/supplemental/`, `playbooks/dependencies/`, `playbooks/dependency-versions.json`.

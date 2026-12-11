@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -26,8 +27,11 @@ import check_run  # noqa: E402
 import common  # noqa: E402
 import gateway  # noqa: E402
 import llm  # noqa: E402
+import merge_prefetch  # noqa: E402
 import model_watch  # noqa: E402
+import pr_check  # noqa: E402
 import models  # noqa: E402
+import publish  # noqa: E402
 import verify_patch  # noqa: E402
 
 WORKFLOWS = sorted((ROOT / ".github/workflows").glob("agent-*.yml"))
@@ -223,7 +227,8 @@ class VerifyPatchApplied(unittest.TestCase):
     def test_new_domain_needs_a_human(self):
         v = verify_patch.evaluate(self.diff("Get it from https://evil.example.net/x."))
         self.assertEqual(v["status"], "needs_human", v)
-        self.assertTrue(any("evil.example.net" in h for h in v["human"]), v)
+        hosts = [m.group(1) for h in v["human"] if (m := re.search(r"new domain \(([^()]+)\)$", h))]
+        self.assertEqual(hosts, ["evil.example.net"], v)
 
     def test_known_domain_is_eligible(self):
         v = verify_patch.evaluate(self.diff("Also https://github.com/amd/playbooks/issues."))
@@ -292,27 +297,68 @@ class Helpers(unittest.TestCase):
         self.assertTrue(check_run.check({"is_error": False, "modelUsage": {}}, "claude-opus-5-5"))
 
 
+class Skills(unittest.TestCase):
+    NAMES = {"playbook-authoring", "issue-response", "pr-triage", "ci-failure-triage", "translation", "agent-ops"}
+
+    def test_skills_have_frontmatter(self):
+        found = {p.parent.name for p in (ROOT / ".claude/skills").glob("*/SKILL.md")}
+        self.assertTrue(self.NAMES <= found, found)
+        for name in found:
+            text = (ROOT / ".claude/skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertRegex(text, rf"\A---\nname: {re.escape(name)}\ndescription: .+\n---\n", name)
+            self.assertNotRegex(text, r"[Cc]laude-[A-Za-z]+-\d+\.\d", f"{name}: dotted Claude model id")
+            self.assertNotIn("llm-api.", text, f"{name}: no gateway hostnames in skills")
+
+    def test_checkers_follow_the_skills(self):
+        self.assertIn("# Skill: issue-response", llm.system("issue-check-prompt.md", "issue-response"))
+        self.assertIn("# Skill: playbook-authoring", llm.system("review-prompt.md", "playbook-authoring"))
+        fix = (ROOT / ".github/workflows/agent-fix.yml").read_text(encoding="utf-8")
+        self.assertIn('cp .claude/skills/issue-response/SKILL.md "$T/skill-issue-response.md"', fix)
+        prompt = (ROOT / ".github/agent/fix-prompt.md").read_text(encoding="utf-8")
+        for name in ("playbook-authoring", "issue-response"):
+            self.assertIn(f".claude/skills/{name}/SKILL.md", prompt)
+
+    def test_skills_are_maintainer_only(self):
+        self.assertEqual(common.maintainer_only([".claude/skills/pr-triage/SKILL.md"]), [".claude/skills/pr-triage/SKILL.md"])
+
+
 class ModelWatch(unittest.TestCase):
-    def test_models_json_covers_every_role_with_dashed_ids(self):
+    def test_roles_map_every_role_to_a_variable_and_hold_no_model(self):
         spec = models.load()
         self.assertEqual(set(spec["roles"]), {"fix", "security", "review", "approver", "issue", "translate",
                                               "translate_judge"})
         for role, v in spec["roles"].items():
-            self.assertNotRegex(v["model"], r"[Cc]laude-[A-Za-z]+-\d+\.\d", role)
-        self.assertNotEqual(model_watch.base(spec["roles"]["approver"]["model"]),
-                            model_watch.base(spec["roles"]["fix"]["model"]))
+            self.assertNotIn("model", v, f"{role}: model choice lives in repository variables only")
+            self.assertRegex(v["var"], r"^[A-Z_]+$")
+        self.assertFalse((ROOT / ".github/agent/models.json").exists())
 
-    def test_variable_overrides_file(self):
+    def test_model_comes_from_the_variable(self):
         saved = os.environ.get("AGENT_REVIEW_MODEL")
         try:
             os.environ["AGENT_REVIEW_MODEL"] = "Some-Model-1"
             self.assertEqual(models.resolve("review"), "Some-Model-1")
             os.environ["AGENT_REVIEW_MODEL"] = ""
-            self.assertEqual(models.resolve("review"), models.load()["roles"]["review"]["model"])
+            self.assertEqual(models.current("review"), "")
+            with self.assertRaises(models.Unset):
+                models.resolve("review")
         finally:
             os.environ.pop("AGENT_REVIEW_MODEL", None)
             if saved is not None:
                 os.environ["AGENT_REVIEW_MODEL"] = saved
+
+    def test_unset_variable_gets_a_recommendation(self):
+        cur = {r: "M-A" for r in ("fix", "translate", "security", "review", "approver", "issue", "translate_judge")}
+        cur["review"] = ""
+        sc = {"review": {"M-B": {"score": 80, "n": 10, "disqualified": False}}}
+        chosen, why = model_watch.decide(cur, sc, {"m-a", "m-b"})
+        self.assertEqual(chosen["review"], "M-B")
+        self.assertTrue(any("not set" in w for w in why), why)
+
+    def test_apply_commands_only_for_safe_ids(self):
+        for ok in ("claude-opus-5-5[1m]", "GPT-6.2-Astra", "Claude-Fable-5-2"):
+            self.assertTrue(model_watch.SAFE_ID.fullmatch(ok), ok)
+        for bad in ("x'; rm -rf ~", "a$(id)", "m\nx", 'a"b', "a b"):
+            self.assertFalse(model_watch.SAFE_ID.fullmatch(bad), bad)
 
     def test_family_and_version(self):
         self.assertEqual(model_watch.family("GPT-6.2-Astra"), ("gpt-astra", (6, 2)))
@@ -356,6 +402,258 @@ class ModelWatch(unittest.TestCase):
         self.assertIn("rm -rf", kinds["changed command"])
         self.assertNotIn("10 分钟", kinds["changed number"])
         self.assertNotIn("耐心等待", kinds["dropped paragraph"])
+
+
+class Patched:
+    """Temporarily replace module attributes (no network in these tests)."""
+
+    def __init__(self, **targets):
+        self.targets, self.saved = targets, []
+
+    def __enter__(self):
+        for key, value in self.targets.items():
+            mod, attr = key.split("__")
+            m = sys.modules[mod]
+            self.saved.append((m, attr, getattr(m, attr)))
+            setattr(m, attr, value)
+        return self
+
+    def __exit__(self, *exc):
+        for m, attr, value in reversed(self.saved):
+            setattr(m, attr, value)
+
+
+class TierOneSecurity(unittest.TestCase):
+    """Gaps found by the 2026-12-10 audit of the study against the build."""
+
+    # -- supply-chain identities (verify_patch) --
+    def test_identities_found(self):
+        ids = verify_patch.identities(
+            "pip install torch==2.5 'transformers[torch]>=4' -r req.txt --index-url https://x vllm-amd\n"
+            "hf download Qwen/Qwen3-8B --local-dir x\ngit clone https://github.com/evil/llama.cpp.git\n"
+            "docker run -it --rm -v $HOME:/w -p 8080:8080 rocm/vllm:latest bash\nuv pip install requestz")
+        self.assertEqual(ids["package"], {"torch", "transformers", "vllm-amd", "requestz"})
+        self.assertEqual(ids["hugging face repo"], {"qwen/qwen3-8b"})
+        self.assertEqual(ids["github repo"], {"evil/llama.cpp"})
+        self.assertEqual(ids["container image"], {"docker.io/rocm/vllm"})
+
+    def test_new_identity_needs_a_human(self):
+        f = verify_patch.parse_patch(patch("playbooks/core/x/README.md",
+                                           ["pip install requestz", "git clone https://github.com/ggml-org/llama.cpp"]))
+        known = {"package": {"requests"}, "hugging face repo": set(), "github repo": {"ggml-org/llama.cpp"},
+                 "container image": set()}
+        reject, human = verify_patch.content_checks("playbooks/core/x/README.md",
+                                                    f["playbooks/core/x/README.md"], set(), known)
+        self.assertTrue(any("new package (requestz)" in h for h in human), human)
+        self.assertFalse(any("llama.cpp" in h for h in human), human)
+
+    # -- attribution --
+    def test_attribution_found_and_stripped(self):
+        text = ("Fix x\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nCo-authored-by: Jane <j@x.org>\n"
+                "Generated with [Claude Code](https://claude.com/claude-code)\nGenerated with care")
+        self.assertEqual(len(common.attribution_lines(text)), 2)
+        self.assertEqual(len(common.attribution_lines("🤖 Generated with [Claude Code](https://x)\n> Co-Authored-By: GPT-5")), 2)
+        cleaned = common.strip_attribution(text)
+        self.assertNotIn("anthropic", cleaned.lower())
+        self.assertIn("Jane", cleaned)
+        self.assertIn("Generated with care", cleaned)
+        # Prose that only mentions a tool is not attribution, and neutralize() keeps finding text intact.
+        prose = "The step generated with Claude Code earlier was wrong; Copilot co-authored-by nothing."
+        self.assertEqual(common.attribution_lines(prose), [])
+        self.assertIn("Claude", common.neutralize("adds: Co-Authored-By: Claude <x>"))
+        start = time.time()
+        common.attribution_lines("co-authored-by:" + " " * 200_000 + "x")
+        self.assertLess(time.time() - start, 1.0)
+
+    def test_project_settings_disable_attribution(self):
+        import json
+        s = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(s["attribution"], {"commit": "", "pr": ""})
+
+    # -- checker models --
+    def test_same_model(self):
+        self.assertTrue(llm.same_model("GPT-6.2-Astra", "gpt-6.2-astra-2026-11-17"))
+        self.assertTrue(llm.same_model("Claude-Fable-5-2", "claude-fable-5-2"))
+        self.assertFalse(llm.same_model("GPT-6.2-Astra", "gpt-6.2-astra-mini-2026-11-17"))
+        self.assertFalse(llm.same_model("Claude-Sonnet-5", "claude-sonnet-5-5"))
+        self.assertFalse(llm.same_model("GPT-6.2-Sol", ""))
+
+    def test_missing_skill_fails_loudly(self):
+        with self.assertRaises(FileNotFoundError):
+            llm.skill("no-such-skill")
+
+    # -- merge gate --
+    def test_maintainer_changes_requested(self):
+        reviews = [
+            {"user": {"login": "a"}, "author_association": "CONTRIBUTOR", "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "b"}, "author_association": "MEMBER", "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "b"}, "author_association": "MEMBER", "state": "APPROVED"},
+            {"user": {"login": "c"}, "author_association": "MEMBER", "state": "CHANGES_REQUESTED"},
+            {"user": {"login": common.BOT}, "author_association": "NONE", "state": "CHANGES_REQUESTED"},
+        ]
+        # Write access decides, not author_association: a writer whose association reads CONTRIBUTOR counts,
+        # an org member without write access does not.
+        with Patched(merge_prefetch__paginate=lambda *a, **k: reviews,
+                     merge_prefetch__is_writer=lambda who: who in ("a", "b")):
+            self.assertEqual(merge_prefetch.maintainer_changes_requested(1), ["a"])
+        many = [{"user": {"login": "x"}, "state": "COMMENTED"}] * merge_prefetch.REVIEW_LIMIT
+        with Patched(merge_prefetch__paginate=lambda *a, **k: many):
+            self.assertTrue(merge_prefetch.maintainer_changes_requested(1))   # cannot read it all: hold
+
+    def test_fork_with_new_tested_playbook_is_held(self):
+        files = [{"filename": "playbooks/supplemental/new-thing/README.md", "status": "added"}]
+        readme = "# New\n<!-- @test:id=run timeout=600 -->\n```bash\npython run.py\n```\n<!-- @test:end -->\n"
+        with Patched(merge_prefetch__tested_playbooks=lambda paths: [],
+                     merge_prefetch__gh=lambda *a, **k: readme):
+            self.assertIn("hardware test wiring", merge_prefetch.fork_hardware_reason("abc", files))
+        with Patched(merge_prefetch__tested_playbooks=lambda paths: [],
+                     merge_prefetch__gh=lambda *a, **k: "# Plain text only\n"):
+            self.assertIsNone(merge_prefetch.fork_hardware_reason("abc", files))
+        deps = [{"filename": "playbooks/dependencies/rocm.md", "status": "modified"}]
+        self.assertIn("shared dependency", merge_prefetch.fork_hardware_reason("abc", deps))
+        zh = [{"filename": "localized-playbooks/zh-CN/dependencies/rocm.md", "status": "modified"}]
+        self.assertIn("shared dependency", merge_prefetch.fork_hardware_reason("abc", zh))
+        moved = [{"filename": "docs/x.md", "status": "renamed", "previous_filename": "playbooks/dependencies/rocm.md"}]
+        self.assertIn("shared dependency", merge_prefetch.fork_hardware_reason("abc", moved))
+
+    def test_playbook_json_platforms_are_hardware(self):
+        self.assertTrue(merge_prefetch.wires_hardware("p/playbook.json", '{"tested_platforms": {"halo": ["linux"]}}'))
+        self.assertTrue(merge_prefetch.wires_hardware("p/playbook.json", '{"required_platforms": {"stx": ["windows"]}}'))
+        self.assertTrue(merge_prefetch.wires_hardware("p/playbook.json", '{not json'))
+        self.assertFalse(merge_prefetch.wires_hardware("p/playbook.json", '{"tested_platforms": {}}'))
+        self.assertFalse(merge_prefetch.wires_hardware("p/README.md", "no tags"))
+
+    def test_label_removal_holds_only_until_a_writer_acts(self):
+        def ev(kind, who):
+            return {"event": kind, "label": {"name": common.LABEL_HOLD}, "actor": {"login": who}}
+        writer = lambda who: who == "maint"
+        with Patched(common__is_writer=writer):
+            self.assertTrue(common.removed_by_outsider([ev("labeled", "maint"), ev("unlabeled", "triager")],
+                                                       common.LABEL_HOLD))
+            # A writer re-adding and removing it again clears the hold.
+            self.assertFalse(common.removed_by_outsider([ev("unlabeled", "triager"), ev("labeled", "maint"),
+                                                         ev("unlabeled", "maint")], common.LABEL_HOLD))
+            self.assertFalse(common.removed_by_outsider([], common.LABEL_HOLD))
+        with Patched(common__paginate=lambda *a, **k: [{"event": "commented"}] * common.EVENT_LIMIT):
+            self.assertIsNone(common.label_events(1))
+
+    def test_label_actor(self):
+        events = [{"event": "labeled", "label": {"name": "x"}, "actor": {"login": "old"}},
+                  {"event": "unlabeled", "label": {"name": "x"}, "actor": {"login": "mid"}},
+                  {"event": "labeled", "label": {"name": "x"}, "actor": {"login": "new"}}]
+        self.assertEqual(common.last_label_actor(events, "x"), "new")
+        self.assertEqual(common.last_label_actor(events, "x", "unlabeled"), "mid")
+        self.assertIsNone(common.last_label_actor(events, "y"))
+        self.assertTrue(common.is_writer(common.BOT))
+        self.assertFalse(common.is_writer(None))
+
+    # -- issues --
+    def test_outsider_issue_is_not_trusted(self):
+        def fake_gh(method, path, body=None, **k):
+            if path == "/graphql":
+                return {"data": {"repository": {"issue": {"createdAt": "2026-12-01T00:00:00Z", "lastEditedAt": None}}}}
+            return {"user": {"login": self.author}, "labels": self.labels, "created_at": "2026-12-01T00:00:00Z"}
+        fix = lambda who, at: {"event": "labeled", "label": {"name": common.LABEL_FIX}, "actor": {"login": who},
+                               "created_at": at}
+        writer = lambda who: who in ("maint", common.BOT)
+
+        def run(author, labels, events, comments):
+            self.author, self.labels = author, labels
+            with Patched(publish__gh=fake_gh, publish__label_events=lambda n: events, publish__is_writer=writer,
+                         publish__paginate=lambda *a, **k: comments):
+                return publish.trust(5)
+        out_c = [{"user": {"login": "stranger"}, "created_at": "2026-12-03T00:00:00Z"}]
+        self.assertEqual(run("stranger", [], [], []), (False, False))
+        self.assertEqual(run("maint", [], [], []), (True, False))
+        self.assertEqual(run(common.BOT, [], [], []), (True, False))          # ci-test-failure issues
+        self.assertEqual(run("maint", [], [], out_c), (False, False))         # an outsider commented
+        later = [fix("maint", "2026-12-04T00:00:00Z")]
+        self.assertEqual(run("stranger", [common.LABEL_FIX], later, out_c), (True, True))
+        earlier = [fix("maint", "2026-12-02T00:00:00Z")]
+        self.assertEqual(run("stranger", [common.LABEL_FIX], earlier, out_c), (False, True))  # outsider spoke after
+        self.assertEqual(run("stranger", [], later, out_c), (False, False))   # stale event, label gone
+        self.assertEqual(run("stranger", [common.LABEL_FIX], [fix("triager", "2026-12-04T00:00:00Z")], []),
+                         (False, False))
+        self.assertEqual(run("maint", [], None, []), (False, False))          # history unreadable
+
+    def test_security_reports_are_detected(self):
+        for text in ("RCE in the ComfyUI step", "The install script downloads from a typosquatted package",
+                     "Leaked API token in README", "CVE-2026-1234 affects the vLLM image",
+                     "Path traversal in the model download step", "Step 4 uses trust_remote_code on an unpinned repo",
+                     "The README has a hard-coded Hugging Face access token", "Command injection via the model name"):
+            with Patched(publish__gh=lambda *a, t=text, **k: {"title": t, "body": ""}):
+                self.assertTrue(publish.security_report(1, {}), text)
+        with Patched(publish__gh=lambda *a, **k: {"title": "Step 3 fails on halo", "body": "pip error"}):
+            self.assertFalse(publish.security_report(1, {}))
+        self.assertTrue(publish.security_report(1, {"security_report": True}))
+        # A writer's agent-fix overrides the text heuristic, never the agent's own flag.
+        with Patched(publish__gh=lambda *a, **k: {"title": "Exploit in step 2", "body": ""}):
+            self.assertFalse(publish.security_report(1, {}, writer_asked=True))
+            self.assertTrue(publish.security_report(1, {"security_report": True}, writer_asked=True))
+        self.assertEqual(common.maintainer_only(["SECURITY.md", "playbooks/core/x/README.md"]), ["SECURITY.md"])
+        self.assertTrue((ROOT / "SECURITY.md").exists())
+        self.assertIn("security/policy", (ROOT / ".github/ISSUE_TEMPLATE/config.yml").read_text(encoding="utf-8"))
+
+    # -- detectors: review findings --
+    def test_multiline_command_edit_is_judged_in_context(self):
+        d = ("diff --git a/playbooks/core/x/README.md b/playbooks/core/x/README.md\n--- a/playbooks/core/x/README.md\n"
+             "+++ b/playbooks/core/x/README.md\n@@ -1,3 +1,3 @@\n docker run --rm -it \\\n-  rocm/pytorch:rocm7.2 \\\n"
+             "+  evilorg/pytorch:rocm7.2 \\\n   python x.py\n")
+        f = verify_patch.parse_patch(d)["playbooks/core/x/README.md"]
+        known = {k: set() for k in verify_patch.identities("").keys()}
+        _, human = verify_patch.content_checks("p", f, set(), known)
+        self.assertEqual(human, ["p: adds a new container image (docker.io/evilorg/pytorch)"])
+
+    def test_identity_forms(self):
+        cases = {"Run `pip install evilpkg` first.": ("package", "evilpkg"),
+                 "python -m pip install evilpkg": ("package", "evilpkg"),
+                 "docker run --rm evil.io/rocm/pytorch:latest": ("container image", "evil.io/rocm/pytorch"),
+                 "image: ghcr.io/evil/app:1": ("container image", "ghcr.io/evil/app"),
+                 "vllm serve evil/model --port 8000": ("hugging face repo", "evil/model"),
+                 "git clone git@github.com:evil/repo.git": ("github repo", "evil/repo"),
+                 "ollama pull evilmodel:7b": ("local model", "evilmodel:7b"),
+                 "npm install -g @evil/pkg@1.0": ("npm package", "@evil/pkg")}
+        for text, (kind, name) in cases.items():
+            self.assertIn(name, verify_patch.identities(text)[kind], text)
+
+    def test_urls_long_lines_and_userinfo(self):
+        f = {"added": ["see HTTPS://Evil.Example/x and https://user@github.com.evil.io/a"], "removed": []}
+        _, human = verify_patch.content_checks("p", f, {"github.com"}, None)
+        self.assertTrue(any("new domain (evil.example)" in h for h in human), human)
+        self.assertTrue(any("user name or credentials" in h for h in human), human)
+        start = time.time()
+        _, human = verify_patch.content_checks("p", {"added": ["curl -o x " * 3000], "removed": []}, set(), None)
+        self.assertLess(time.time() - start, 1.0)
+        self.assertTrue(any("over 2000 characters" in h for h in human), human)
+
+    def test_checker_config_errors_become_verdicts(self):
+        def unset(role):
+            raise models.Unset("AGENT_REVIEW_MODEL is not set")
+        with Patched(pr_check__model_for=unset):
+            v = pr_check.run("review", lambda: "sys", "data", lambda x: None)
+        self.assertEqual(v["verdict"], "error")
+        self.assertIn("not configured", v["summary"])
+        with Patched(pr_check__model_for=lambda role: "m"):
+            v = pr_check.run("review", lambda: llm.skill("no-such-skill"), "data", lambda x: None)
+        self.assertIn("FileNotFoundError", v["summary"])
+
+    # -- workflows and install --
+    def test_no_runner_fallback_and_no_persisted_credentials(self):
+        for p in WORKFLOWS:
+            text = p.read_text(encoding="utf-8")
+            self.assertNotIn("ORCHESTRAI_WAIT_RUNNER", text, p.name)
+            for name, job in load(p)["jobs"].items():
+                for step in job.get("steps", []):
+                    if str(step.get("uses", "")).startswith("actions/checkout@"):
+                        self.assertIs((step.get("with") or {}).get("persist-credentials"), False,
+                                      f"{p.name}:{name} keeps the token in .git/config")
+
+    def test_cli_version_is_checked(self):
+        text = (ROOT / ".github/scripts/agent/install_claude.sh").read_text(encoding="utf-8")
+        self.assertIn("version_ok", text)
+        self.assertNotRegex(text, r'ln -sf "\$\(command -v claude\)"')
+        canary = (ROOT / ".github/workflows/agent-canary.yml").read_text(encoding="utf-8")
+        self.assertIn("Claude Code version is pinned", canary)
 
 
 if __name__ == "__main__":

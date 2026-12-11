@@ -71,7 +71,7 @@ jobs:
     name: Final approver (#${{ matrix.pr }})
     needs: gate
     if: needs.gate.result == 'success' && needs.gate.outputs.count != '0'
-    runs-on: ${{ vars.AGENT_RUNNER || vars.ORCHESTRAI_WAIT_RUNNER }}
+    runs-on: ${{ vars.AGENT_RUNNER }}  # no fallback: an unset variable fails the job instead of moving the key to a shared runner
     timeout-minutes: 20
     permissions:
       contents: read

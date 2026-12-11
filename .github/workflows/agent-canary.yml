@@ -19,7 +19,7 @@ permissions: {}
 jobs:
   probe:
     name: Probe runner and models
-    runs-on: ${{ vars.AGENT_RUNNER || vars.ORCHESTRAI_WAIT_RUNNER }}
+    runs-on: ${{ vars.AGENT_RUNNER }}  # no fallback: an unset variable fails the job instead of moving the key to a shared runner
     timeout-minutes: 20
     permissions:
       contents: read
@@ -64,11 +64,20 @@ jobs:
           python3 .github/scripts/agent/gateway.py mask
           rc=0
           for role in security review approver issue translate translate_judge; do
-            m=$(python3 .github/scripts/agent/models.py "$role")
+            m=$(python3 .github/scripts/agent/models.py "$role") || { rc=1; continue; }
             echo "$role: $m"
             python3 .github/scripts/agent/llm.py --probe "$m" || rc=1
           done
           exit $rc
+      - name: Claude Code version is pinned
+        if: ${{ !cancelled() && env.CLAUDE_BIN != '' }}
+        run: |
+          installed=$("$CLAUDE_BIN" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          if ! [[ "$CLAUDE_CODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Pin the CLI: set the repository variable CLAUDE_CODE_VERSION to an exact version (this run installed $installed)."
+            exit 1
+          fi
+          echo "pinned $CLAUDE_CODE_VERSION, installed $installed"
 
   report:
     name: Report

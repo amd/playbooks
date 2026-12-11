@@ -16,7 +16,7 @@ PROMPT_FILE="$1"
 RESULT="$2"
 TURNS="${3:-40}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-AGENT_MODEL="${AGENT_MODEL:-$(python3 "$HERE/models.py" fix)}"
+AGENT_MODEL="$(python3 "$HERE/models.py" fix)" || exit 1
 
 python3 "$HERE/gateway.py" mask
 ANTHROPIC_CUSTOM_HEADERS="$(python3 "$HERE/gateway.py" claude-headers)" || exit 1
@@ -39,7 +39,7 @@ DENY="Bash,WebFetch,WebSearch,Task,NotebookEdit"
 for p in .github .claude .git .agent-in website auto-translations; do
   DENY="$DENY,Edit($p/**),MultiEdit($p/**),Write($p/**)"
 done
-for f in AGENTS.md CLAUDE.md REVIEW.md LICENSE; do
+for f in AGENTS.md CLAUDE.md REVIEW.md LICENSE SECURITY.md; do
   DENY="$DENY,Edit($f),MultiEdit($f),Write($f)"
 done
 # Not //home or ~ as a whole: a self-hosted runner's work directory (and so this

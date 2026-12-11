@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import ROOT, model_for  # noqa: E402
-from llm import UNTRUSTED, ask_json, fence, prompt  # noqa: E402
+from llm import UNTRUSTED, ask_json, fence, prompt, system  # noqa: E402
 
 SEVERITIES = ("blocking", "major", "minor", "nit")
 
@@ -52,17 +52,23 @@ def validate_review(v: dict) -> None:
 
 
 def data_for(pr: dict) -> str:
-    meta = {k: pr[k] for k in ("number", "title", "body", "author", "author_association", "is_agent_pr", "from_fork",
-                               "labels", "files", "maintainer_only_paths", "diff_truncated", "linked_issues")}
+    meta = {k: pr.get(k) for k in ("number", "title", "body", "author", "author_association", "is_agent_pr", "from_fork",
+                               "labels", "files", "maintainer_only_paths", "diff_truncated", "linked_issues",
+                               "maintainer_feedback", "automatic_findings")}
     return UNTRUSTED + fence("PR_METADATA", meta) + "\n\n" + fence("DIFF", pr["diff"])
 
 
-def run(role: str, system: str, data: str, validate) -> dict:
-    model = model_for(role)
+def run(role: str, build_system, data: str, validate) -> dict:
+    """One checker. Resolving the model and building the prompt happen inside the try, so an
+    unset model variable or a missing skill file becomes an error verdict instead of a crash."""
+    model = ""
     try:
-        return ask_json(model, system, data, validate)
-    except (RuntimeError, ValueError) as exc:
-        return {"verdict": "error", "summary": str(exc)[:300], "findings": [], "model": model}
+        model = model_for(role)
+        return ask_json(model, build_system(), data, validate)
+    except Exception as exc:  # noqa: BLE001
+        what = "not configured: " if not model or isinstance(exc, FileNotFoundError) else ""
+        return {"verdict": "error", "summary": f"{what}{type(exc).__name__}: {str(exc)[:300]}", "findings": [],
+                "model": model or "(not configured)"}
 
 
 def main() -> int:
@@ -71,10 +77,10 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     pr = json.loads(args.pr.read_text(encoding="utf-8"))
-    review_md = (ROOT / "REVIEW.md").read_text(encoding="utf-8")
     data = data_for(pr)
-    security = run("security", prompt("security-prompt.md"), data, validate_security)
-    review = run("review", prompt("review-prompt.md") + "\n\n# REVIEW.md\n\n" + review_md, data, validate_review)
+    security = run("security", lambda: prompt("security-prompt.md"), data, validate_security)
+    review = run("review", lambda: system("review-prompt.md", "playbook-authoring") + "\n\n# REVIEW.md\n\n"
+                 + (ROOT / "REVIEW.md").read_text(encoding="utf-8"), data, validate_review)
     if pr["diff_truncated"]:
         # Deterministic, not left to a model: what the checkers could not see cannot merge.
         security = {"verdict": "fail", "model": security.get("model"),
@@ -82,6 +88,13 @@ def main() -> int:
                     "findings": [{"severity": "blocking", "title": "diff too large for automated checks"}]
                     + list(security.get("findings") or [])}
         review["merge_ok"] = False
+    if pr.get("automatic_findings"):
+        # Deterministic, not left to a model: new download sources, risky commands and the like need a maintainer.
+        review["merge_ok"] = False
+        review["findings"] = list(review.get("findings") or []) + [
+            {"severity": "minor", "file": f.split(":", 1)[0], "line": 0,
+             "message": "Needs a maintainer (automatic check): " + f.split(":", 1)[-1].strip()}
+            for f in pr["automatic_findings"][:20]]
     out = {"pr": pr["number"], "fingerprint": pr["fingerprint"], "head_sha": pr["head_sha"],
            "is_agent_pr": pr["is_agent_pr"], "from_fork": pr["from_fork"], "author": pr["author"],
            "security": security, "review": review}

@@ -15,8 +15,9 @@ import argparse
 import json
 from pathlib import Path
 
-from common import (BOT, BRANCH_PREFIX, GATE_MARKER, LABEL_HOLD, LABEL_MERGED, LABEL_NEEDS_HUMAN, REPO, gh, log,
-                    neutralize, run_url, summary, upsert_comment, var)
+from common import (BOT, BRANCH_PREFIX, GATE_MARKER, LABEL_HOLD, LABEL_MERGED, LABEL_NEEDS_HUMAN, REPO,
+                    attribution_findings, gh, log, neutralize, run_url, summary, upsert_comment, var)
+from merge_prefetch import maintainer_changes_requested
 
 POST_MERGE_WORKFLOWS = ("playbook-metadata.yml", "regen-issue-template.yml")
 
@@ -53,6 +54,15 @@ def main() -> int:
     if var("AGENT_AUTOMERGE", "on").lower() in ("off", "false", "0"):
         note(n, "approved, not merged", f"The final approver ({model}) would merge: {reason}\n\n"
                                          "Automatic merging is switched off (AGENT_AUTOMERGE=off).")
+        return 0
+
+    # A maintainer may have asked for changes since the gate pass.
+    requested = maintainer_changes_requested(n)
+    if requested:
+        note(n, "needs a maintainer", "A maintainer requested changes (" + ", ".join(requested) + "); not merging.")
+        return 0
+    if attribution_findings(n, pr.get("body")):
+        note(n, "needs a maintainer", "AI attribution was added to a commit message or the description; not merging.")
         return 0
 
     # Another PR may have merged earlier in this same pass; then this one is behind main now.

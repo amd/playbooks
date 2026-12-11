@@ -1,0 +1,12 @@
+{
+  "_doc": "The automated roles and the repository variable that names each role's model. Model choice lives only in those variables; agent-models.yml evaluates the models on the AMD LLM gateway each week and opens a needs-human issue with `gh variable set` commands when a role should move. Model IDs are the gateway's, dashed (never dotted for Claude).",
+  "roles": {
+    "fix": {"var": "AGENT_MODEL", "endpoint": "anthropic", "task": "Fix agent: edits playbooks through Claude Code"},
+    "security": {"var": "AGENT_SECURITY_MODEL", "endpoint": "chat", "task": "Security check of every PR"},
+    "review": {"var": "AGENT_REVIEW_MODEL", "endpoint": "chat", "task": "Review of every PR against REVIEW.md"},
+    "approver": {"var": "AGENT_APPROVER_MODEL", "endpoint": "chat", "task": "Final approver before a merge"},
+    "issue": {"var": "AGENT_ISSUE_CHECK_MODEL", "endpoint": "chat", "task": "Second opinion on the fix agent's questions and declines"},
+    "translate": {"var": "LLM_MODEL", "endpoint": "chat", "task": "Translates playbooks (translate-playbooks.yml)"},
+    "translate_judge": {"var": "LLM_JUDGE_MODEL", "endpoint": "chat", "task": "Scores translations (translate-playbooks.yml)"}
+  }
+}

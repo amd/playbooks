@@ -14,6 +14,8 @@ Fail the PR (blocking or major findings) for any of these:
 
 Pass the PR when none of these apply. Ordinary documentation changes, pinned upstream versions and commands already used elsewhere in the repository are fine. Do not report quality or style issues.
 
+`automatic_findings` in the metadata come from deterministic checks: new packages, Hugging Face repos, GitHub repos, container images or domains, and risky command patterns. For each new identity, judge whether it is the real, well-known project the text claims (watch for typosquats such as a misspelled package or a look-alike owner) and report anything doubtful as a finding.
+
 Reply with only this JSON object:
 
 ```json

@@ -82,7 +82,7 @@ jobs:
     name: Fix agent (#${{ matrix.issue }})
     needs: select
     if: needs.select.result == 'success' && needs.select.outputs.count != '0'
-    runs-on: ${{ vars.AGENT_RUNNER || vars.ORCHESTRAI_WAIT_RUNNER }}
+    runs-on: ${{ vars.AGENT_RUNNER }}  # no fallback: an unset variable fails the job instead of moving the key to a shared runner
     timeout-minutes: 60
     permissions:
       contents: read
@@ -93,7 +93,7 @@ jobs:
       matrix:
         issue: ${{ fromJSON(needs.select.outputs.matrix) }}
     env:
-      AGENT_MODEL: ${{ vars.AGENT_MODEL }}  # empty: .github/agent/models.json
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
       AGENT_MODEL_FALLBACK: ${{ vars.AGENT_MODEL_FALLBACK }}
       AGENT_LLM_BASE_URL: ${{ vars.AGENT_LLM_BASE_URL || 'https://llm-api.amd.com/Anthropic' }}
       AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
@@ -123,7 +123,8 @@ jobs:
           T="$RUNNER_TEMP/agent-tools"
           mkdir -p "$T"
           cp -r .github/scripts/agent/. "$T/"
-          cp .github/agent/fix-prompt.md .github/agent/issue-check-prompt.md .github/agent/models.json "$T/"
+          cp .github/agent/fix-prompt.md .github/agent/issue-check-prompt.md .github/agent/roles.json "$T/"
+          cp .claude/skills/issue-response/SKILL.md "$T/skill-issue-response.md"
           { echo "AGENT_TOOLS=$T"; echo "AGENT_PROMPT_DIR=$T"; } >> "$GITHUB_ENV"
       - name: Install Claude Code
         run: echo "CLAUDE_BIN=$(bash .github/scripts/agent/install_claude.sh)" >> "$GITHUB_ENV"
@@ -201,6 +202,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          # The patch is applied and checked in this checkout: keep the write token out of .git/config.
+          # publish.py hands it to the one `git push` that needs it.
+          persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: agent-result-*

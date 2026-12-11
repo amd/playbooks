@@ -40,6 +40,7 @@ LABEL_REVIEW_SKIP = "agent-review-skip"
 
 BRANCH_PREFIX = "agent/issue-"
 BOT = "github-actions[bot]"
+MAINTAINERS = ("OWNER", "MEMBER", "COLLABORATOR")   # author_association values of people with repo access
 # Hidden markers on the automation's own comments. Model text is passed through
 # neutralize(), which escapes "<!--", so a model cannot forge one.
 FIX_MARKER = "<!-- agent-fix"
@@ -51,7 +52,7 @@ STATUS_CONTEXT = "agent/gate"         # commit status: pending / failure / succe
 # Paths whose changes always wait for a maintainer, whoever wrote them: the
 # automation, CI and its configuration, and the instructions the agents follow.
 MAINTAINER_ONLY = (".github/", ".claude/", "AGENTS.md", "CLAUDE.md", "REVIEW.md", "auto-translations/",
-                   "website/", "LICENSE")
+                   "website/", "LICENSE", "SECURITY.md")
 
 # Checks an agent PR needs on its head commit before it may merge: the three
 # branch-protection checks plus the hardware gate from the OrchestrAI workflow.
@@ -177,7 +178,7 @@ def diff_fingerprint(files: list[dict]) -> str:
 
 
 def model_for(role: str) -> str:
-    """Model for a chat role: its repository variable, else .github/agent/models.json."""
+    """Model for a role, from its repository variable (see .github/agent/roles.json)."""
     from models import resolve
     return resolve(role)
 
@@ -224,8 +225,99 @@ def run_url() -> str:
     return f"{server}/{REPO}/actions/runs/{rid}" if rid else ""
 
 
+_WRITERS: dict[str, bool] = {}
+
+
+def is_writer(login: str | None) -> bool:
+    """The bot itself, or a person with write, maintain or admin access. Fails closed."""
+    if not login:
+        return False
+    if login == BOT:
+        return True
+    if login not in _WRITERS:
+        try:
+            p = gh("GET", f"/repos/{REPO}/collaborators/{urllib.parse.quote(login)}/permission")
+            _WRITERS[login] = p.get("permission") in ("admin", "write") or \
+                p.get("role_name") in ("admin", "maintain", "write")
+        except RuntimeError:
+            _WRITERS[login] = False
+    return _WRITERS[login]
+
+
+EVENT_LIMIT = 3000
+
+
+def label_events(n: int) -> list[dict] | None:
+    """Labeled and unlabeled events on an issue or PR, oldest first. None when the
+    history is too long to read whole: callers treat that as "cannot tell" and hold."""
+    events = paginate(f"/repos/{REPO}/issues/{n}/events", limit=EVENT_LIMIT)
+    if len(events) >= EVENT_LIMIT:
+        return None
+    return [e for e in events if e.get("event") in ("labeled", "unlabeled")]
+
+
+def last_label_event(events: list[dict] | None, label: str) -> dict | None:
+    """The newest labeled or unlabeled event for a label, or None."""
+    for e in reversed(events or []):
+        if (e.get("label") or {}).get("name") == label:
+            return e
+    return None
+
+
+def last_label_actor(events: list[dict] | None, label: str, event: str = "labeled") -> str | None:
+    """Who most recently added (or removed) a label, or None."""
+    for e in reversed(events or []):
+        if e.get("event") == event and (e.get("label") or {}).get("name") == label:
+            return (e.get("actor") or {}).get("login")
+    return None
+
+
+def removed_by_outsider(events: list[dict] | None, label: str) -> bool:
+    """The label's newest event is a removal by someone without write access. Once a
+    writer adds it back, or removes it themselves, this no longer holds the PR."""
+    e = last_label_event(events, label)
+    return bool(e and e.get("event") == "unlabeled" and not is_writer((e.get("actor") or {}).get("login")))
+
+
 def maintainer_only(paths: list[str]) -> list[str]:
     return [p for p in paths if p.startswith(MAINTAINER_ONLY) or p in MAINTAINER_ONLY]
+
+
+# AI attribution the repository does not allow (AGENTS.md): co-author trailers and "Generated with" lines.
+# Anchored to the start of a line, so prose that mentions a tool ("a model generated
+# with Claude was wrong") is not caught; only the trailer and footer forms are.
+AI_NAMES = r"claude|anthropic|copilot|cursor|codex|openai|chatgpt|gpt-?\d|gemini|aider|devin|windsurf|codeium|amazon q"
+ATTRIBUTION = re.compile(
+    rf"^[ \t>*_-]*(?:co-authored-by:[^\n]{{0,200}}?(?:{AI_NAMES})"
+    rf"|(?:\S{{1,4}}\s*)?generated (?:with|by|using) \[?(?:{AI_NAMES})\b)[^\n]*$",
+    re.I | re.M)
+
+
+def attribution_lines(text: str) -> list[str]:
+    """AI attribution lines in a commit message or PR body. Each line is cut to 1000
+    characters before matching, so a hostile message cannot make this slow."""
+    out = []
+    for line in (text or "").splitlines():
+        m = ATTRIBUTION.match(line[:1000])
+        if m:
+            out.append(m.group(0).strip()[:120])
+    return out
+
+
+def strip_attribution(text: str) -> str:
+    """Drop attribution lines from text this automation writes itself (PR titles and bodies)."""
+    return "\n".join(line for line in (text or "").splitlines() if not ATTRIBUTION.match(line[:1000]))
+
+
+def attribution_findings(n: int, body: str | None) -> list[str]:
+    """AI attribution in a PR description or any of its commit messages. Read fresh on
+    each pass, because editing either does not change the diff fingerprint."""
+    out = [f"PR description: has AI attribution ({line})" for line in attribution_lines(body or "")]
+    for c in paginate(f"/repos/{REPO}/pulls/{n}/commits", limit=250):
+        for line in attribution_lines(c["commit"]["message"]):
+            out.append(f"commit {c['sha'][:7]}: has AI attribution ({line}); the repository does not allow it "
+                       "(AGENTS.md), so the commit message needs rewording")
+    return out
 
 
 MENTION = re.compile(r"(?<![\w`])@(?=[A-Za-z0-9])")

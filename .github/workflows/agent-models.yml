@@ -8,9 +8,10 @@ name: Agent Model Watch
 # current one disappeared), and on the first run of every month, it evaluates
 # the shortlisted models on this repository's own tasks for every role (fix
 # agent, security check, review, final approver, issue check, translation,
-# translation judge) and opens one PR changing .github/agent/models.json when a
-# model clearly beats the current one. A maintainer merges that PR. The report
-# lives in the "[agent] model watch" issue. See .github/agent/README.md.
+# translation judge). Model choice lives only in repository variables, which a
+# workflow cannot change, so when a model clearly beats the current one the
+# "[agent] model watch" issue gets the needs-human label and a comment with the
+# `gh variable set` commands for a maintainer to run. See .github/agent/README.md.
 
 on:
   schedule:
@@ -59,7 +60,7 @@ jobs:
     name: Inventory and evaluate
     needs: state
     if: needs.state.result == 'success'
-    runs-on: ${{ vars.AGENT_RUNNER || vars.ORCHESTRAI_WAIT_RUNNER }}
+    runs-on: ${{ vars.AGENT_RUNNER }}  # no fallback: an unset variable fails the job instead of moving the key to a shared runner
     timeout-minutes: 300
     permissions:
       contents: read
@@ -69,7 +70,7 @@ jobs:
       AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
       CLAUDE_CODE_VERSION: ${{ vars.CLAUDE_CODE_VERSION }}
       PYTHONUTF8: '1'
-      # The models that actually run: a variable overrides .github/agent/models.json.
+      # The models that actually run (see .github/agent/roles.json).
       AGENT_MODEL: ${{ vars.AGENT_MODEL }}
       AGENT_SECURITY_MODEL: ${{ vars.AGENT_SECURITY_MODEL }}
       AGENT_REVIEW_MODEL: ${{ vars.AGENT_REVIEW_MODEL }}
@@ -114,19 +115,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       issues: write
-      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: main
+          persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: model-watch
           path: ${{ runner.temp }}/model-watch
-      - name: Update the tracking issue; open or update the PR
+      - name: Update the tracking issue; flag a maintainer when a model should change
         run: cd .github/scripts/agent && python3 model_publish.py publish --dir "$RUNNER_TEMP/model-watch"

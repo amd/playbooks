@@ -17,22 +17,34 @@ and one Radeon GPU per OS the playbook declares, and the reviewer model.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
 
 from common import (BRANCH_PREFIX, FIX_MARKER, ISSUE_CHECK_MARKER, LABEL_AUTHORED, LABEL_DECLINED, LABEL_ELIGIBLE,
-                    LABEL_FIX, LABEL_NEEDS_HUMAN, LABEL_NO_HW, REPO, ROOT, gh, log, neutralize, run_url, summary, upsert_comment,
-                    var)
+                    LABEL_FIX, LABEL_NEEDS_HUMAN, LABEL_NO_HW, REPO, ROOT, gh, is_writer, label_events,
+                    labels_of, last_label_event, log, neutralize, paginate, run_url, strip_attribution, summary,
+                    token, upsert_comment, var)
 
 TOOLING_WORKFLOWS = ("validate-playbooks.yml", "check-website.yml", "test-playbooks.yml")
 HARDWARE_WORKFLOW = "test-playbooks-orchestrai.yml"
 MAX_DEVICES = 4
 
 
-def sh(*cmd: str) -> str:
-    return subprocess.run(cmd, cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+def sh(*cmd: str, env: dict | None = None) -> str:
+    return subprocess.run(cmd, cwd=ROOT, check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+
+def push(*args: str) -> None:
+    """git push with the token passed through the environment for this one command only:
+    the checkout keeps no credentials, so nothing run on the patched tree can push."""
+    auth = base64.b64encode(f"x-access-token:{token()}".encode()).decode()
+    env = {**os.environ, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+           "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {auth}"}
+    sh("git", "push", *args, env=env)
 
 
 def comment(n: int, body: str, dry: bool) -> None:
@@ -54,7 +66,12 @@ def post_issue_check(n: int, results: Path, dry: bool) -> bool:
         return False
     model = neutralize(v.get("model", ""), 60)
     if v.get("error"):
-        body = f"### Independent check: did not run\n\nThe checker ({model}) did not answer; the next run tries again."
+        if v.get("config_error"):
+            body = ("### Independent check: did not run\n\nThe checker is not configured: "
+                    f"{neutralize(str(v['error']), 300)}. A maintainer needs to fix the repository settings "
+                    "(see `.github/agent/README.md`).")
+        else:
+            body = f"### Independent check: did not run\n\nThe checker ({model}) did not answer; the next run tries again."
         disagree = False
     else:
         disagree = not v.get("agree")
@@ -132,9 +149,69 @@ def hardware_plan(playbooks: list[str], wanted: list[str]) -> tuple[list[str], l
     return tested, devices[:MAX_DEVICES]
 
 
-def pr_body(n: int, outcome: dict, verdict: dict, tested: list[str], devices: list[str], base: str) -> str:
+SECURITY_HINT = re.compile(
+    r"\b(?:vulnerabilit|CVE-\d|exploit|malicious|malware|backdoor|typo-?squat|remote code execution|\bRCE\b"
+    r"|(?:arbitrary )?code execution|privilege escalation|escalat\w* privileges?|path traversal|directory traversal"
+    r"|\bXSS\b|cross[- ]site scripting|(?:command|shell|code|sql|prompt) injection|unsafe (?:pickle|deseriali[sz]ation)"
+    r"|trust_remote_code|security (?:issue|problem|hole|flaw|bug|report|advisory|risk|concern)"
+    r"|supply[- ]chain attack|compromised (?:package|download|account|source|image|model)"
+    r"|(?:leak\w*|expos\w*|hard-?coded|plain-?text|committed|public) (?:\w+ ){0,3}"
+    r"(?:token|api key|key|secret|credential|password)s?)", re.I)
+
+
+def security_report(n: int, outcome: dict, writer_asked: bool = False) -> bool:
+    """The agent flagged it, or the issue reads like a security report. The text check runs on
+    the issue read fresh from the API, so a model cannot talk its way into a public fix. A
+    writer who asked for a fix with agent-fix overrides the text check, not the agent's flag."""
+    if outcome.get("security_report") is True:
+        return True
+    if writer_asked:
+        return False
+    issue = gh("GET", f"/repos/{REPO}/issues/{n}")
+    return bool(SECURITY_HINT.search(f"{issue.get('title') or ''}\n{issue.get('body') or ''}"[:200_000]))
+
+
+def issue_text_time(n: int, issue: dict) -> str:
+    """When the issue's title or body last changed. REST updated_at moves on every label and
+    comment, so ask GraphQL for lastEditedAt; if that fails, assume it changed just now."""
+    owner, name = REPO.split("/")
+    q = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n)"
+         "{createdAt lastEditedAt}}}")
+    try:
+        got = gh("POST", "/graphql", {"query": q, "variables": {"o": owner, "r": name, "n": n}})
+        node = got["data"]["repository"]["issue"]
+        return node.get("lastEditedAt") or node["createdAt"]
+    except (RuntimeError, KeyError, TypeError):
+        return "9999"
+
+
+def trust(n: int) -> tuple[bool, bool]:
+    """(trusted, writer_asked), read fresh from the API before the agent-fix label is removed.
+
+    writer_asked: agent-fix is on the issue now and a writer (or this automation) added it.
+    trusted: the agent only read text from writers, or a writer asked for a fix after the
+    last text from anyone else. The fix agent reads the issue and its comments, so an
+    outsider's comment on a maintainer's issue counts as outside input too."""
+    issue = gh("GET", f"/repos/{REPO}/issues/{n}")
+    events = label_events(n)
+    if events is None:
+        return False, False
+    added = last_label_event(events, LABEL_FIX)
+    writer_asked = (LABEL_FIX in labels_of(issue) and bool(added) and added.get("event") == "labeled"
+                    and is_writer((added.get("actor") or {}).get("login")))
+    outside = [] if is_writer((issue.get("user") or {}).get("login")) else [issue_text_time(n, issue)]
+    for c in paginate(f"/repos/{REPO}/issues/{n}/comments", limit=3000):
+        if not is_writer((c.get("user") or {}).get("login")):
+            outside.append(c.get("updated_at") or c["created_at"])
+    if not outside:
+        return True, writer_asked
+    return bool(writer_asked and added["created_at"] >= max(outside)), writer_asked
+
+
+def pr_body(n: int, outcome: dict, verdict: dict, tested: list[str], devices: list[str], base: str,
+            trusted: bool = True) -> str:
     lines = [
-        neutralize(str(outcome.get("summary") or "").strip(), 6000),
+        neutralize(strip_attribution(str(outcome.get("summary") or "")).strip(), 6000),
         "",
         f"Fixes #{n}",
         "",
@@ -142,6 +219,9 @@ def pr_body(n: int, outcome: dict, verdict: dict, tested: list[str], devices: li
         f"- Files: {', '.join(f'`{f}`' for f in verdict['files'])}",
         f"- Changed lines: {verdict['changed_lines']}",
     ]
+    if not trusted:
+        lines.append("- Source: an issue from outside the maintainers, with no maintainer request for a fix. "
+                     "**A maintainer merges this PR**; it does not merge automatically.")
     if verdict["status"] == "eligible":
         lines.append("- Patch checks: passed. Merges automatically only after the security check, the review, "
                      "every required and hardware check, and a final approver agent all pass.")
@@ -153,7 +233,7 @@ def pr_body(n: int, outcome: dict, verdict: dict, tested: list[str], devices: li
     else:
         lines.append("- No hardware tests cover the changed playbooks.")
     if outcome.get("notes"):
-        lines += ["", "### Notes from the fix agent", neutralize(str(outcome["notes"]), 2000)]
+        lines += ["", "### Notes from the fix agent", neutralize(strip_attribution(str(outcome["notes"])), 2000)]
     lines += ["", f"<sub>Opened by the automated fix agent. [Run log]({run_url()}).</sub>",
               f"{FIX_MARKER} issue={n} base={base} -->"]
     return "\n".join(lines)
@@ -174,9 +254,20 @@ def publish(results: Path, dry: bool) -> None:
     kind = outcome.get("outcome")
     if kind not in ("fix", "needs_info", "decline"):
         kind = "decline"
+    # Who asked, before the one-shot agent-fix label is removed below.
+    trusted, writer_asked = trust(n)
     # agent-fix is a one-shot request: once there is an outcome, it has been answered.
     if not dry:
         gh("DELETE", f"/repos/{REPO}/issues/{n}/labels/{LABEL_FIX}", ok404=True)
+    if security_report(n, outcome, writer_asked):
+        # Never a public fix, question or explanation: point to the private route and stop.
+        comment(n, "### Automated fix agent: possible security report\n\nThis may describe a security problem, so "
+                   "the automation will not work on it in public. If it is one, please report it privately as "
+                   f"described in the [security policy](https://github.com/{REPO}/security/policy). A maintainer "
+                   "has been notified.", dry)
+        add_labels(n, [LABEL_NEEDS_HUMAN], dry)
+        summary(f"- #{n}: possible security report; flagged for a maintainer, nothing published.")
+        return
     disagree = post_issue_check(n, results, dry) if kind != "fix" else False
     if kind == "needs_info":
         qs = [neutralize(str(q), 500) for q in (outcome.get("questions") or [])][:5]
@@ -208,14 +299,15 @@ def publish(results: Path, dry: bool) -> None:
     branch = f"{BRANCH_PREFIX}{n}"
     sh("git", "checkout", "-q", "-B", branch, base)
     sh("git", "apply", "--index", "--whitespace=nowarn", str((results / "patch.diff").resolve()))
-    title = re.sub(r"\s+", " ", str(outcome.get("pr_title") or issue["title"])).strip()[:100]
+    title = re.sub(r"\s+", " ", strip_attribution(str(outcome.get("pr_title") or "")) or issue["title"]).strip()[:100]
     # No AI attribution trailer: the agent-authored label records where the PR came from.
     sh("git", "-c", "user.name=github-actions[bot]",
        "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
        "commit", "-q", "-m", f"{title}\n\nFixes #{n}")
     head = sh("git", "rev-parse", "HEAD")
     tested, devices = hardware_plan(verdict["playbooks"], [str(d) for d in (outcome.get("verify_devices") or [])])
-    body = pr_body(n, outcome, verdict, tested, devices, base)
+    # An outsider's issue must not reach main with no person involved (the agents read their text).
+    body = pr_body(n, outcome, verdict, tested, devices, base, trusted)
     if dry:
         log(f"[dry-run] would push {branch} @ {head} and open PR '{title}'\n{body}")
         return
@@ -225,7 +317,7 @@ def publish(results: Path, dry: bool) -> None:
     if gh("GET", f"/repos/{REPO}/pulls?head={owner}:{branch}&state=open"):
         summary(f"- #{n}: a PR from `{branch}` is already open; not pushing again.")
         return
-    sh("git", "push", "-q", "--force", "origin", f"HEAD:refs/heads/{branch}")
+    push("-q", "--force", "origin", f"HEAD:refs/heads/{branch}")
     try:
         pr = gh("POST", f"/repos/{REPO}/pulls", {"title": title, "head": branch, "base": "main", "body": body,
                                                  "maintainer_can_modify": True})
@@ -234,7 +326,7 @@ def publish(results: Path, dry: bool) -> None:
         raise
     pn = pr["number"]
     # Labels first: the merge gate treats a bot PR without them as held.
-    labels = [LABEL_AUTHORED, LABEL_ELIGIBLE if verdict["status"] == "eligible" else LABEL_NEEDS_HUMAN]
+    labels = [LABEL_AUTHORED, LABEL_ELIGIBLE if verdict["status"] == "eligible" and trusted else LABEL_NEEDS_HUMAN]
     if not tested:
         labels.append(LABEL_NO_HW)
     if not best_effort("labelling the PR", add_labels, pn, labels, dry):

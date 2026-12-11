@@ -8,18 +8,37 @@
 #   1. the native installer (claude.ai/install.sh), at CLAUDE_CODE_VERSION if set;
 #   2. npm, if node is on the runner;
 #   3. the Python Agent SDK, which bundles the CLI (PyPI is reachable from the pool).
-# The agent-canary workflow records which route worked.
+# The agent-canary workflow records which route worked. When CLAUDE_CODE_VERSION is
+# an exact version, every route's result must report that version, or it is not used.
 set -uo pipefail
 
 VERSION="${CLAUDE_CODE_VERSION:-}"
 BIN_DIR="${RUNNER_TEMP:-/tmp}/claude-bin"
 mkdir -p "$BIN_DIR"
 
-found() {
-  if command -v claude >/dev/null 2>&1; then
-    ln -sf "$(command -v claude)" "$BIN_DIR/claude"
+# True when the CLI at $1 runs and, if an exact version is pinned, reports that version.
+version_ok() {
+  local v
+  v=$("$1" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+  [ -n "$v" ] || return 1
+  if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$v" != "$VERSION" ]; then
+    echo "::warning::$1 reports Claude Code $v, not the pinned $VERSION; not using it" >&2
+    return 1
+  fi
+  echo "Claude Code $v" >&2
+}
+
+use() {
+  if version_ok "$1"; then
+    ln -sf "$1" "$BIN_DIR/claude"
     echo "$BIN_DIR/claude"
     exit 0
+  fi
+}
+
+found() {
+  if command -v claude >/dev/null 2>&1; then
+    use "$(command -v claude)"
   fi
 }
 
@@ -36,7 +55,7 @@ fi
 if command -v npm >/dev/null 2>&1; then
   echo "install route: npm" >&2
   npm install --silent --prefix "$BIN_DIR/npm" "@anthropic-ai/claude-code${VERSION:+@$VERSION}" >&2 \
-    && ln -sf "$BIN_DIR/npm/node_modules/.bin/claude" "$BIN_DIR/claude" && echo "$BIN_DIR/claude" && exit 0
+    && use "$BIN_DIR/npm/node_modules/.bin/claude"
 fi
 
 echo "install route: Python Agent SDK (bundled CLI)" >&2
@@ -44,9 +63,7 @@ python3 -m venv "$BIN_DIR/venv" >&2 && "$BIN_DIR/venv/bin/pip" install --quiet c
 CLI=$(find "$BIN_DIR/venv" -path '*claude_agent_sdk*' -name claude -type f 2>/dev/null | head -1)
 if [ -n "$CLI" ]; then
   chmod +x "$CLI"
-  ln -sf "$CLI" "$BIN_DIR/claude"
-  echo "$BIN_DIR/claude"
-  exit 0
+  use "$CLI"
 fi
 
 echo "::error::could not install the Claude Code CLI by any route" >&2

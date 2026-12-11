@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import model_for  # noqa: E402
-from llm import UNTRUSTED, ask_json, fence, prompt  # noqa: E402
+from llm import UNTRUSTED, ask_json, fence, system  # noqa: E402
 
 
 def validate(v: dict) -> None:
@@ -49,11 +49,14 @@ def main() -> int:
     if outcome.get("outcome") == "fix":
         args.out.write_text(json.dumps({"skipped": "fix outcomes are checked on the PR"}), encoding="utf-8")
         return 0
-    model = model_for("issue")
+    model = ""
     try:
-        v = ask_json(model, prompt("issue-check-prompt.md"), build_data(issue, outcome), validate, 3000)
-    except (RuntimeError, ValueError) as exc:
-        v = {"error": str(exc)[:300], "model": model}
+        # Inside the try: an unset model variable or a missing skill becomes an error verdict, not a crash.
+        model = model_for("issue")
+        v = ask_json(model, system("issue-check-prompt.md", "issue-response"), build_data(issue, outcome), validate, 3000)
+    except Exception as exc:  # noqa: BLE001
+        v = {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "model": model or "(not configured)",
+             "config_error": not model or isinstance(exc, FileNotFoundError)}
     args.out.write_text(json.dumps(v, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({k: v.get(k) for k in ("agree", "recommended", "error", "model")}))
     return 0

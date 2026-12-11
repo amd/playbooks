@@ -6,6 +6,8 @@ Review against REVIEW.md (below). Be concrete: name the file and line, say what 
 
 Your verdict feeds an automatic merge: if you approve with `merge_ok: true`, and the security check, every required and hardware test, and a final approver agent all pass, the PR is merged with no person reading it. This applies to PRs from people and from the fix agent alike. Set `merge_ok` to true only when the change is correct, complete, does what its description or linked issue says, and you would be comfortable with it merging unread. When in doubt, approve with `merge_ok: false` so a maintainer decides.
 
+`maintainer_feedback` lists what maintainers already asked for on this PR (their reviews and inline comments). Check the current diff against every request: one the diff does not address is a blocking finding, and you never approve with `merge_ok: true` over a maintainer's open "changes requested". `automatic_findings` come from deterministic checks (new packages, model repos, GitHub repos, images or domains; risky commands; test-tag changes). They already stop an automatic merge; check whether each is legitimate and say so.
+
 Reply with only this JSON object:
 
 ```json

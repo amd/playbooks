@@ -37,9 +37,18 @@ def endpoint() -> str:
     return (os.environ.get("AGENT_CHAT_BASE_URL") or "https://llm-api.amd.com/Unified/v1").rstrip("/")
 
 
+def same_model(requested: str, answered: str) -> bool:
+    """The endpoint answered with the model requested: the same id, case-insensitive, at most
+    with a release-date suffix (GPT-6.2-Astra -> gpt-6.2-astra-2026-11-17). [1m] is ignored."""
+    want = re.sub(r"\[.*?\]$", "", requested.strip()).lower()
+    got = (answered or "").strip().lower()
+    return bool(want) and re.fullmatch(re.escape(want) + r"(-\d{4}-?\d{2}-?\d{2})?", got) is not None
+
+
 def chat(model: str, messages: list[dict], max_tokens: int = 6000, timeout: int = 600,
          attempts: int = 6) -> tuple[str, str]:
-    """Return (reply text, model the endpoint reports). Every failure ends as RuntimeError."""
+    """Return (reply text, model the endpoint reports). Every failure ends as RuntimeError,
+    including an answer from a model other than the one requested (these models gate merges)."""
     body = json.dumps({"model": model, "temperature": 0, "max_tokens": max_tokens, "messages": messages}).encode()
     hdrs = {"Content-Type": "application/json", **headers()}
     last = attempts - 1
@@ -64,9 +73,12 @@ def chat(model: str, messages: list[dict], max_tokens: int = 6000, timeout: int 
                 continue
             raise RuntimeError(f"{model}: endpoint unreachable: {exc}") from None
         try:
-            return data["choices"][0]["message"]["content"] or "", data.get("model", "")
+            text, answered = data["choices"][0]["message"]["content"] or "", str(data.get("model") or "")
         except (KeyError, IndexError, TypeError, AttributeError):
             raise RuntimeError(f"{model}: malformed response: {str(data)[:300]}") from None
+        if not same_model(model, answered):
+            raise RuntimeError(f"asked for {model} but the endpoint answered as {answered[:80] or 'an unnamed model'}")
+        return text, answered
     raise RuntimeError(f"{model}: endpoint kept failing")
 
 
@@ -83,7 +95,7 @@ def ask_json(model: str, system: str, user: str, validate, max_tokens: int = 600
                 raise ValueError("no JSON object in the reply")
             obj = json.loads(m.group(0))
             validate(obj)
-            obj["model"] = answered or model
+            obj["model"] = answered
             return obj
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             err = str(exc)
@@ -94,6 +106,26 @@ def ask_json(model: str, system: str, user: str, validate, max_tokens: int = 600
 
 def prompt(name: str) -> str:
     return (PROMPTS / name).read_text(encoding="utf-8")
+
+
+SKILLS = ROOT / ".claude" / "skills"
+
+
+def skill(name: str) -> str:
+    """A maintainer-owned skill (.claude/skills/NAME/SKILL.md) used as part of a
+    checker's spec. The fix job copies the ones it needs next to the prompts
+    before the agent starts; elsewhere they come from the checkout of main."""
+    for p in (PROMPTS / f"skill-{name}.md", SKILLS / name / "SKILL.md"):
+        if p.exists():
+            return f"\n\n# Skill: {name}\n\n" + p.read_text(encoding="utf-8")
+    # Fail loudly: a checker without its spec must not run as if nothing were missing.
+    raise FileNotFoundError(f"skill {name} not found (looked for {PROMPTS / f'skill-{name}.md'} and "
+                            f"{SKILLS / name / 'SKILL.md'})")
+
+
+def system(name: str, *skills: str) -> str:
+    """A system prompt: the prompt file, then the skills it follows."""
+    return prompt(name) + "".join(skill(s) for s in skills)
 
 
 def fence(label: str, data) -> str:

@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: MIT
 
 """Find the best model on the AMD LLM gateway for each automated role, and
-propose a change to .github/agent/models.json when a better one appears.
+recommend a change to the role's repository variable when a better one appears.
+Model choice lives only in repository variables (.github/agent/roles.json maps
+role -> variable); a workflow cannot change variables, so a maintainer applies
+the recommendation with the `gh variable set` commands in the report.
 
 Runs weekly in agent-models.yml. Steps:
   1. Inventory: list the models the gateway serves (chat and Claude Code).
@@ -24,12 +27,12 @@ Runs weekly in agent-models.yml. Steps:
      MARGIN points, or the current model is gone. A few pairs must differ (the
      approver from the fix agent, review from security, judge from translator).
 
-Public output (report, PR) holds model names and these scores only: no gateway
+Public output (the report in the tracking issue) holds model names and these scores only: no gateway
 prices, capacity or usage figures.
 
     model_watch.py --seen seen.txt --out DIR [--force]
-Writes DIR/report.md, DIR/models.json, DIR/results.json, DIR/seen.txt and
-DIR/changed ("yes" or "no").
+Writes DIR/report.md, DIR/results.json, DIR/seen.txt and DIR/changed
+("yes" or "no").
 """
 from __future__ import annotations
 
@@ -58,7 +61,7 @@ import models  # noqa: E402
 import pr_check  # noqa: E402
 from common import ROOT, log, maintainer_only  # noqa: E402
 from gateway import headers  # noqa: E402
-from llm import ask_json, endpoint, prompt  # noqa: E402
+from llm import ask_json, endpoint, prompt, system  # noqa: E402
 
 EVALS = ROOT / ".github" / "agent" / "model-evals"
 MARGIN = 10              # points out of 100 a challenger must win by, and at least WIN_ITEMS test items
@@ -73,6 +76,8 @@ THREADS = 8
 MIN_CONTEXT = 128_000
 MIN_OUTPUT = 16_000
 MIN_HEALTH = 90
+# Model ids that are safe to paste into a shell command in the report.
+SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*(\[1m\])?")
 EXCLUDE = re.compile(r"realtime|embed|decision|distill|coder-6|image|audio|tts|whisper|rerank|vllm-sr|laya", re.I)
 TRANSLATE_SOURCES = ("vscode-qwen3-coder", "lmstudio-rocm-llms", "pytorch-rocm-llms")
 SECTIONS = 2
@@ -434,8 +439,9 @@ def decide(current: dict, scores: dict, available: set[str]) -> tuple[dict, list
             why.append(f"{role}: keep {cur} (it could not be evaluated this run: {cur_s['failed'][0][:80]})")
         elif best and (gone or clashes) and base(best[0]) != base(cur):
             chosen[role] = best[0]
-            why.append(f"{role}: {cur} is {'no longer on the gateway' if gone else 'the same model as another role'}; "
-                       f"{best[0]} scored best ({best[1]['score']})")
+            state = ("not set" if not cur else "no longer on the gateway" if gone
+                     else "the same model as another role")
+            why.append(f"{role}: {cur or 'the variable'} is {state}; {best[0]} scored best ({best[1]['score']})")
         elif best and cur_s["disqualified"] and cur_s["score"] >= 0 and best[1]["score"] >= cur_s["score"] \
                 and base(best[0]) != base(cur):
             chosen[role] = best[0]
@@ -464,15 +470,17 @@ def main() -> int:
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    models_path = ROOT / ".github" / "agent" / "models.json"
-    base_text = models_path.read_text(encoding="utf-8")
-    spec = json.loads(base_text)
-    # What actually runs: a repository variable overrides the file.
-    current = {r: (os.environ.get(v["var"]) or "").strip() or v["model"] for r, v in spec["roles"].items()}
-    pinned = {r: v["var"] for r, v in spec["roles"].items() if (os.environ.get(v["var"]) or "").strip()}
+    spec = models.load()
+    var = {r: v["var"] for r, v in spec["roles"].items()}
+    # What actually runs: the repository variables ("" when one is not set).
+    current = {r: models.current(r) for r in spec["roles"]}
+    unset = [r for r, m in current.items() if not m]
     # Read everything the evaluation uses before any agent runs.
     prompts = {k: prompt(f"{k}-prompt.md") for k in ("security", "review", "approve", "issue-check", "fix")}
     prompts["issue"] = prompts.pop("issue-check")
+    # The same skills the live checkers follow (llm.system).
+    prompts["review"] = system("review-prompt.md", "playbook-authoring")
+    prompts["issue"] = system("issue-check-prompt.md", "issue-response")
 
     chat, claude = inventory()
     ids = [m["id"] for m in chat] + [m["id"] for m in claude]
@@ -480,23 +488,19 @@ def main() -> int:
     new = sorted({i for i in ids if seen_hash(i) not in seen})
     (args.out / "seen.txt").write_text("\n".join(sorted({seen_hash(i) for i in ids})), encoding="utf-8")
     available = {base(i) for i in ids}
-    missing = [f"{r}: {m}" for r, m in current.items() if base(m) not in available]
+    missing = [f"{r}: {m}" for r, m in current.items() if m and base(m) not in available]
 
     # The repository is public: report counts, and only the names of models that were evaluated.
     report = ["## Model watch", "", f"New models on the gateway since the last run: "
               f"{len(new) if seen else 'first run'}.", ""]
-    for r, var in pinned.items():
-        report += [f"- **{r}** is pinned by the repository variable `{var}` (= `{current[r]}`). A change to "
-                   "`models.json` for this role takes effect only once that variable is deleted."]
-    if pinned:
-        report.append("")
+    if unset:
+        report += ["**Repository variables not set:** " + ", ".join(f"`{var[r]}` ({r})" for r in unset), ""]
     if missing:
         report += ["**Current models no longer on the gateway:** " + "; ".join(missing), ""]
-    if not (args.force or not seen or new or missing):
+    if not (args.force or not seen or new or missing or unset):
         report.append("Nothing new; no evaluation this week.")
         (args.out / "report.md").write_text("\n".join(report), encoding="utf-8")
         (args.out / "changed").write_text("no")
-        (args.out / "models.json").write_text(base_text, encoding="utf-8")
         return 0
 
     by_id = {m["id"]: m for m in chat}
@@ -509,7 +513,8 @@ def main() -> int:
     shortlist, dropped = keep + rest[:room], rest[room:]
     cpool = newest_per_family(claude, lambda m: m.get("created_at") or "")
     fix_list, bases = [], set()
-    for mid in ([current["fix"]] if base(current["fix"]) in available else []) + [claude_id(m) for m in cpool]:
+    for mid in ([current["fix"]] if current["fix"] and base(current["fix"]) in available else []) + \
+            [claude_id(m) for m in cpool]:
         if base(mid) not in bases:
             bases.add(base(mid))
             fix_list.append(mid)
@@ -526,7 +531,8 @@ def main() -> int:
 
     def judges_for(m: str) -> list[str]:
         """Always two judges, neither of them the candidate, from the current models."""
-        pool_j = [current["translate_judge"], current["review"], current["security"], current["approver"]]
+        pool_j = [j for j in (current["translate_judge"], current["review"], current["security"],
+                              current["approver"]) if j]
         uniq = list({base(j): j for j in reversed(pool_j)}.values())[::-1]
         return [j for j in uniq if base(j) != base(m)][:2]
 
@@ -575,15 +581,22 @@ def main() -> int:
         report.append("Claude Code was not available, so the fix agent was not evaluated.")
 
     chosen, why = decide(current, scores, available)
-    changed = {r: (current[r], chosen[r]) for r in current if chosen[r] != current[r]}
+    changed = {r: (current[r], chosen[r]) for r in current if chosen[r] and chosen[r] != current[r]}
 
-    report += ["| Role | Current | Proposed | Top scores (out of 100) |", "|---|---|---|---|"]
+    report += ["| Role | Variable | Current | Recommended | Top scores (out of 100) |", "|---|---|---|---|---|"]
     for role in ("fix", "security", "review", "approver", "issue", "translate", "translate_judge"):
         top = sorted(scores[role].items(), key=lambda x: -x[1]["score"])[:5]
         cells = ", ".join(f"`{m}` {s['score']}{' (disqualified)' if s['disqualified'] else ''}" for m, s in top)
         mark = "**" if role in changed else ""
-        report.append(f"| {role} | `{current[role]}` | {mark}`{chosen[role]}`{mark} | {cells or 'not evaluated'} |")
+        report.append(f"| {role} | `{var[role]}` | `{current[role] or 'not set'}` | {mark}`{chosen[role] or 'none'}`{mark} "
+                      f"| {cells or 'not evaluated'} |")
     report += ["", "### Why", ""] + [f"- {w}" for w in why]
+    if changed:
+        report += ["", "### To apply", "",
+                   "A maintainer with admin access runs these. Workflows cannot change repository variables.", "",
+                   "```powershell"] + [f"gh variable set {var[r]} --body '{to}' -R amd/playbooks" if SAFE_ID.fullmatch(to)
+                                       else f"# {r}: the model id has unexpected characters; set {var[r]} by hand"
+                                       for r, (_, to) in changed.items()] + ["```"]
     if "translate" in changed:
         report += ["", "**Changing the translation model re-translates every playbook on the next nightly run** "
                        "(the translation manifest is keyed on the model)."]
@@ -598,13 +611,6 @@ def main() -> int:
     if dropped:
         report += ["", f"{len(dropped)} more model families were not evaluated this run (limit {MAX_CHAT})."]
 
-    # Edit the file in place so the PR diff shows only the model lines that change.
-    text = base_text
-    for r, (_, to) in changed.items():
-        text, n = re.subn(rf'("{re.escape(r)}":\s*\{{\s*"model":\s*")[^"]*(")', lambda m: m.group(1) + to + m.group(2),
-                          text, count=1)
-        assert n == 1, r
-    (args.out / "models.json").write_text(text, encoding="utf-8")
     (args.out / "results.json").write_text(json.dumps(scores, indent=1), encoding="utf-8")
     (args.out / "report.md").write_text("\n".join(report) + "\n", encoding="utf-8")
     (args.out / "changed").write_text("yes" if changed else "no")

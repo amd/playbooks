@@ -2,8 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""The model for each automated role: a repository variable if set, otherwise
-.github/agent/models.json. agent-models.yml changes that file by pull request.
+"""The model for each automated role. Model choice lives only in repository
+variables; .github/agent/roles.json maps each role to its variable.
+agent-models.yml recommends changes in a needs-human issue.
 
     models.py <role>     print the model for a role (fix, security, review, ...)
 """
@@ -17,23 +18,40 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
+class Unset(RuntimeError):
+    """The repository variable for a role is empty."""
+
+
 def path() -> Path:
-    # The fix job runs scripts from a copy outside the checkout; models.json is copied with them.
-    copy = Path(os.environ.get("AGENT_PROMPT_DIR") or "/nonexistent") / "models.json"
-    return copy if copy.exists() else ROOT / ".github" / "agent" / "models.json"
+    # The fix job runs scripts from a copy outside the checkout; roles.json is copied with them.
+    copy = Path(os.environ.get("AGENT_PROMPT_DIR") or "/nonexistent") / "roles.json"
+    return copy if copy.exists() else ROOT / ".github" / "agent" / "roles.json"
 
 
 def load(p: Path | None = None) -> dict:
     return json.loads((p or path()).read_text(encoding="utf-8"))
 
 
+def current(role: str) -> str:
+    """The role's model, or "" when its variable is not set."""
+    return (os.environ.get(load()["roles"][role]["var"]) or "").strip()
+
+
 def resolve(role: str) -> str:
-    spec = load()["roles"][role]
-    return (os.environ.get(spec["var"]) or "").strip() or spec["model"]
+    model = current(role)
+    if not model:
+        var = load()["roles"][role]["var"]
+        raise Unset(f"Repository variable {var} is not set: set it to the gateway model for the {role} role "
+                    f"(gh variable set {var} --body <model> -R amd/playbooks).")
+    return model
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
-    print(resolve(sys.argv[1]))
+    try:
+        print(resolve(sys.argv[1]))
+    except Unset as e:
+        print(f"::error::{e}", file=sys.stderr)
+        sys.exit(1)
