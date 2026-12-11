@@ -29,6 +29,7 @@ Model access is via an OpenAI-compatible or Anthropic-style endpoint, configured
 with env vars so the same script works against any compatible LLM API (from a
 self-hosted runner or a local machine):
 
+    LLM_PROVIDER   anthropic (Messages API) or openai (chat/completions)
     LLM_BASE_URL   base URL of the LLM API, e.g. https://<endpoint>/v1
     LLM_MODEL      the model name to use for translation
     LLM_EXTRA_HEADERS  JSON map of extra request headers (e.g. an auth header)
@@ -333,6 +334,9 @@ def _call_openai(system_prompt, user_text, cfg, temperature):
     payload = {
         "model": cfg["model"],
         "temperature": temperature,
+        # Without an explicit cap the endpoint picks its own output limit, which
+        # can cut a long playbook short; the anthropic path sends the same value.
+        "max_tokens": cfg["max_tokens"],
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_text},
