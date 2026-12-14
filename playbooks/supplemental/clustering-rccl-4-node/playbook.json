@@ -2,6 +2,7 @@
   "id": "clustering-rccl-4-node",
   "title": "Clustering Four Ryzen™ AI Halos with RCCL",
   "description": "Set up a multi-node cluster using four Ryzen™ AI Halo devices with RCCL for distributed workloads",
+  "video": "https://youtu.be/FE1Uyhg5hjw",
   "time": 90,
   "unsupported_platforms": {
     "halo_box": [
