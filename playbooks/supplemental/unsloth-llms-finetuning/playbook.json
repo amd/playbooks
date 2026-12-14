@@ -1,7 +1,7 @@
 {
   "id": "unsloth-llms-finetuning",
   "title": "Fine-Tuning LLMs with Unsloth",
-  "description": "Use Unsloth for memory-efficient fine-tuned LLMs™",
+  "description": "Use Unsloth for memory-efficient fine-tuning of LLMs.",
   "time": 45,
   "supported_platforms": {
     "halo_box": [

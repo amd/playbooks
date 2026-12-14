@@ -27,4 +27,4 @@ The following models must be present in the directory where ComfyUI is installed
 | VAE | `ae.safetensors` | 319.77 MB | `models/vae/` | [Link](https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors) |
 
 
-To test whether the models are correctly placed, [preview the ComfyUI playbook using the onboarding website](../../README.md#previewing-the-playbooks) and follow instructions. Models are correctly placed if no "Models not found" page shows up when launching the Z-Image Turbo template.
+To test whether the models are correctly placed, [preview the ComfyUI playbook using the onboarding website](https://github.com/amd/playbooks/blob/main/CONTRIBUTING.md#5-preview-and-submit) and follow instructions. Models are correctly placed if no "Models not found" page shows up when launching the Z-Image Turbo template.
