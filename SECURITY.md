@@ -13,4 +13,4 @@ Please include the playbook or file, the commit or date you saw it, what an atta
 
 ## Automation
 
-This repository runs AI agents that read every issue and pull request (see `.github/agent/README.md`). They never attempt a fix for a report that looks like a security problem. They reply only with a pointer to this page and flag a maintainer.
+This repository runs AI agents that read every issue and pull request (see `.github/agent/README.md`). When a report looks like a security problem, they publish no fix and no analysis of it, not even in workflow artifacts, and that holds even when a maintainer asks for a fix. They reply only with a pointer to this page and flag a maintainer.

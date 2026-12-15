@@ -15,9 +15,9 @@ import argparse
 import json
 from pathlib import Path
 
-from common import (BOT, BRANCH_PREFIX, GATE_MARKER, LABEL_HOLD, LABEL_MERGED, LABEL_NEEDS_HUMAN, REPO,
+from common import (login_of, BOT, BRANCH_PREFIX, GATE_MARKER, LABEL_HOLD, LABEL_MERGED, LABEL_NEEDS_HUMAN, REPO,
                     attribution_findings, gh, log, neutralize, run_url, summary, upsert_comment, var)
-from merge_prefetch import maintainer_changes_requested
+from merge_prefetch import latest_check, maintainer_changes_requested
 
 POST_MERGE_WORKFLOWS = ("playbook-metadata.yml", "regen-issue-template.yml")
 
@@ -61,8 +61,17 @@ def main() -> int:
     if requested:
         note(n, "needs a maintainer", "A maintainer requested changes (" + ", ".join(requested) + "); not merging.")
         return 0
-    if attribution_findings(n, pr.get("body")):
-        note(n, "needs a maintainer", "AI attribution was added to a commit message or the description; not merging.")
+    if attribution_findings(n, pr.get("body"), pr.get("title")):
+        note(n, "needs a maintainer", "AI attribution was added to the title, the description or a commit message; "
+                                      "not merging.")
+        return 0
+    if (pr.get("base") or {}).get("ref") != "main":
+        log(f"#{n} no longer targets main; not merging")
+        return 0
+    # The verdict the gate saw must still be the newest one: a forced re-check may have changed it.
+    check = latest_check(n)
+    if not check or check["security"] != "pass" or check["review"] != "approve" or not check["merge_ok"]:
+        note(n, "waiting", "The newest agent check no longer approves merging; not merging.")
         return 0
 
     # Another PR may have merged earlier in this same pass; then this one is behind main now.
@@ -79,7 +88,7 @@ def main() -> int:
         return 0
     note(n, "merged", f"Merged after the security check, the review, every required and hardware check, and the "
                       f"final approver ({model}): {reason}")
-    agent_pr = pr["head"]["ref"].startswith(BRANCH_PREFIX) and pr["user"]["login"] == BOT
+    agent_pr = pr["head"]["ref"].startswith(BRANCH_PREFIX) and login_of(pr) == BOT
     try:
         if agent_pr:
             gh("POST", f"/repos/{REPO}/issues/{n}/labels", {"labels": [LABEL_MERGED]})

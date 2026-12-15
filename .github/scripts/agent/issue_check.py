@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from common import model_for  # noqa: E402
+from common import model_for, reads_like_security  # noqa: E402
 from llm import UNTRUSTED, ask_json, fence, system  # noqa: E402
 
 
@@ -46,6 +46,9 @@ def main() -> int:
         outcome = json.loads(args.outcome.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         outcome = {"outcome": "none", "summary": "the fix agent produced no outcome"}
+    if outcome.get("security_report") is True or reads_like_security(issue):
+        args.out.write_text(json.dumps({"skipped": "possible security report"}), encoding="utf-8")
+        return 0
     if outcome.get("outcome") == "fix":
         args.out.write_text(json.dumps({"skipped": "fix outcomes are checked on the PR"}), encoding="utf-8")
         return 0
@@ -54,7 +57,7 @@ def main() -> int:
         # Inside the try: an unset model variable or a missing skill becomes an error verdict, not a crash.
         model = model_for("issue")
         v = ask_json(model, system("issue-check-prompt.md", "issue-response"), build_data(issue, outcome), validate, 3000)
-    except Exception as exc:  # noqa: BLE001
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
         v = {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "model": model or "(not configured)",
              "config_error": not model or isinstance(exc, FileNotFoundError)}
     args.out.write_text(json.dumps(v, indent=2, ensure_ascii=False), encoding="utf-8")

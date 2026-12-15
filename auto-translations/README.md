@@ -205,7 +205,8 @@ compatible LLM API you run.
 
 **Where it runs:** the script runs on the OrchestrAI self-hosted runner pool
 (`ORCHESTRAI_WAIT_RUNNER`) via [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
-which reads the `LLM_*` values from repository **secrets** - fully automated, with
+which reads the `LLM_*` values from repository **variables** (the auth headers from
+one **secret**) - fully automated, with
 no manual translation step. See the next section.
 
 ---
@@ -224,10 +225,10 @@ no manual translation step. See the next section.
 | GitHub Actions workflow: triggers, detect-changed, direct-push, zh-CN on push + all 30 locales on manual dispatch | Implemented |
 | Provider-agnostic client (Anthropic-style / OpenAI-compatible APIs) | Implemented |
 | **Self-hosted runner: OrchestrAI pool (`ORCHESTRAI_WAIT_RUNNER`)** | Implemented (moved from the retired `translation` runner, 2026-12) |
-| **`LLM_*` repository secrets set** | Implemented |
+| **`LLM_*` repository variables and the `LLM_EXTRA_HEADERS` secret set** | Implemented |
 | Website language selector for end users | Out of scope (website team) |
 
-The runner and secrets are now in place, so the workflow runs automatically: a
+The runner, variables and secret are now in place, so the workflow runs automatically: a
 push to `main` touching `playbooks/**` translates the changed playbook(s) into
 Simplified Chinese (zh-CN) and opens a PR with the results. Other locales are
 translated only by manually running the workflow.
@@ -292,7 +293,7 @@ translated only by manually running the workflow.
 
 > [!NOTE]
 > **No manual approval step.** The workflow runs fully automatically once the
-> runner + secrets exist - there is intentionally **no environment/reviewer gate**.
+> runner, variables and secret exist - there is intentionally **no environment/reviewer gate**.
 > That's safe here because the triggers above only run **already-trusted code**
 > (code that has already merged to `main`, or an on-demand backfill triggered by
 > someone with write access); fork PRs never run on the self-hosted runner. If you ever *did*
@@ -301,7 +302,7 @@ translated only by manually running the workflow.
 > this setup.
 
 ### The result
-Once the runner + secrets are in place, no code changes are needed: a PR that
+Once the runner, variables and secret are in place, no code changes are needed: a PR that
 merges to `main` touching `playbooks/**` automatically translates the changed
 playbook(s) into Simplified Chinese (zh-CN) on the dedicated runner. The other
 29 languages are translated only when someone runs the workflow manually

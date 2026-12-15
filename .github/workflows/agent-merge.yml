@@ -43,6 +43,7 @@ jobs:
       pull-requests: write
       issues: write
       actions: write         # start required checks on agent branches
+      statuses: write        # carry agent/gate forward to a head that only merged main
     outputs:
       matrix: ${{ steps.gate.outputs.matrix }}
       count: ${{ steps.gate.outputs.count }}
@@ -81,8 +82,10 @@ jobs:
       matrix:
         pr: ${{ fromJSON(needs.gate.outputs.matrix) }}
     env:
-      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || vars.LLM_BASE_URL }}
       AGENT_APPROVER_MODEL: ${{ vars.AGENT_APPROVER_MODEL }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT_MODEL_FALLBACK: ${{ vars.AGENT_MODEL_FALLBACK }}
       AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
       PYTHONUTF8: '1'
     steps:

@@ -30,6 +30,8 @@ def _findings(v: dict) -> None:
     if not isinstance(v["findings"], list):
         raise ValueError("findings must be a list")
     for f in v["findings"]:
+        if not isinstance(f, dict):
+            raise ValueError("each finding must be an object")
         if f.get("severity") not in SEVERITIES:
             raise ValueError(f"finding severity must be one of {SEVERITIES}")
 
@@ -48,7 +50,8 @@ def validate_review(v: dict) -> None:
     _findings(v)
     if v["verdict"] == "approve" and any(f["severity"] in ("blocking", "major") for f in v["findings"]):
         v["verdict"] = "request_changes"
-    v["merge_ok"] = bool(v.get("merge_ok")) and v["verdict"] == "approve"
+    # Only a JSON true counts: bool("false") is True in Python.
+    v["merge_ok"] = v.get("merge_ok") is True and v["verdict"] == "approve"
 
 
 def data_for(pr: dict) -> str:
@@ -65,7 +68,7 @@ def run(role: str, build_system, data: str, validate) -> dict:
     try:
         model = model_for(role)
         return ask_json(model, build_system(), data, validate)
-    except Exception as exc:  # noqa: BLE001
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
         what = "not configured: " if not model or isinstance(exc, FileNotFoundError) else ""
         return {"verdict": "error", "summary": f"{what}{type(exc).__name__}: {str(exc)[:300]}", "findings": [],
                 "model": model or "(not configured)"}

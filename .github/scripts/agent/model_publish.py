@@ -20,7 +20,7 @@ import re
 import sys
 from pathlib import Path
 
-from common import (BOT, LABEL_NEEDS_HUMAN, REPO, gh, log, marker_line, neutralize, paginate, run_url,
+from common import (login_of, BOT, LABEL_NEEDS_HUMAN, REPO, gh, log, marker_line, neutralize, paginate, run_url,
                     summary)
 
 TITLE = "[agent] model watch"
@@ -58,7 +58,7 @@ def publish(d: Path) -> int:
     n = issue["number"]
     apply = re.search(r"### To apply.*?```\n(.*?)```", text, re.S)
     apply = apply.group(1) if apply else ""
-    already = any(apply and apply in (c.get("body") or "") and c["user"]["login"] == BOT
+    already = any(apply and apply in (c.get("body") or "") and login_of(c) == BOT
                   for c in paginate(f"/repos/{REPO}/issues/{n}/comments", limit=300))
     if changed and not already:
         # A comment notifies the people watching the issue; an edited body does not. Once per recommendation.

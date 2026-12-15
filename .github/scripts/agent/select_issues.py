@@ -25,8 +25,8 @@ import json
 import re
 from pathlib import Path
 
-from common import (BOT, BRANCH_PREFIX, FIX_MARKER, LABEL_DECLINED, LABEL_FIX, LABEL_NEEDS_HUMAN, LABEL_SKIP, REPO,
-                    ROOT, gh, labels_of, log, paginate, summary, write_output)
+from common import (login_of, BOT, BRANCH_PREFIX, FIX_MARKER, LABEL_DECLINED, LABEL_FIX, LABEL_NEEDS_HUMAN, LABEL_SKIP, REPO,
+                    ROOT, gh, is_writer, labels_of, log, paginate, summary, write_output)
 
 SKIP_LABELS = {LABEL_SKIP, LABEL_NEEDS_HUMAN, "needs-hardware", "status::declined", "new_playbook"}
 ANSWERED_LABELS = {LABEL_DECLINED, "status::needs-info"}
@@ -47,11 +47,11 @@ def playbook_ids() -> set[str]:
 def agent_prs() -> tuple[set[int], set[int]]:
     """Issue numbers with an open agent PR, and with an agent PR closed unmerged."""
     open_for, rejected_for = set(), set()
-    for pr in paginate(f"/repos/{REPO}/pulls?state=all&sort=updated&direction=desc", limit=300):
+    for pr in paginate(f"/repos/{REPO}/pulls?state=all&sort=updated&direction=desc", limit=3000):
         ref = pr["head"]["ref"]
         head_repo = (pr["head"].get("repo") or {}).get("full_name")
         # Only PRs the automation opened count; a fork branch with the same name does not.
-        if not ref.startswith(BRANCH_PREFIX) or pr["user"]["login"] != BOT or head_repo != REPO:
+        if not ref.startswith(BRANCH_PREFIX) or login_of(pr) != BOT or head_repo != REPO:
             continue
         try:
             n = int(ref[len(BRANCH_PREFIX):].split("-")[0])
@@ -65,7 +65,8 @@ def agent_prs() -> tuple[set[int], set[int]]:
 
 
 def bundle(issue: dict, ids: set[str]) -> dict:
-    comments = paginate(f"/repos/{REPO}/issues/{issue['number']}/comments", limit=200)[-MAX_COMMENTS:]
+    # The newest comments: paginate() reads oldest first.
+    comments = paginate(f"/repos/{REPO}/issues/{issue['number']}/comments", limit=3000)[-MAX_COMMENTS:]
     text = (issue.get("title") or "") + "\n" + (issue.get("body") or "")
     text += "\n".join(c.get("body") or "" for c in comments)
     named = sorted(i for i in ids if re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", text))
@@ -74,24 +75,36 @@ def bundle(issue: dict, ids: set[str]) -> dict:
         "url": issue["html_url"],
         "title": issue["title"],
         "labels": sorted(labels_of(issue)),
-        "author": issue["user"]["login"],
+        "author": login_of(issue),
         "author_association": issue.get("author_association"),
         "created_at": issue["created_at"],
         "body": (issue.get("body") or "")[:MAX_BODY],
-        "comments": [{"author": c["user"]["login"], "created_at": c["created_at"],
+        "comments": [{"author": (c.get("user") or {}).get("login", "ghost"), "created_at": c["created_at"],
                       "body": (c.get("body") or "")[:MAX_BODY]} for c in comments],
         "playbooks_named": named,
     }
 
 
-def answered_and_quiet(n: int) -> bool:
-    """True when the agent's last comment is newer than every comment from a person."""
+def quiet(n: int, issue: dict) -> bool:
+    """answered_and_quiet, treating a failed permission lookup as quiet: the issue waits for
+    the next sweep instead of stopping this one."""
+    try:
+        return answered_and_quiet(n, (issue.get("user") or {}).get("login", ""))
+    except RuntimeError as exc:
+        log(f"#{n}: could not read who replied ({str(exc)[:80]}); skipped this sweep")
+        return True
+
+
+def answered_and_quiet(n: int, author: str) -> bool:
+    """True when the agent's last comment is newer than every reply from the issue's author or
+    a writer. Anyone else's comment ("+1") does not put the issue back in the queue."""
     last_agent, last_human = "", ""
-    for c in paginate(f"/repos/{REPO}/issues/{n}/comments", limit=500):
-        if c["user"]["login"] == BOT and FIX_MARKER in (c.get("body") or ""):
+    for c in paginate(f"/repos/{REPO}/issues/{n}/comments", limit=3000):
+        who = (c.get("user") or {}).get("login") or ""
+        if who == BOT and FIX_MARKER in (c.get("body") or ""):
             last_agent = c["updated_at"]  # the comment is edited in place on each attempt
-        elif not c["user"]["login"].endswith("[bot]"):
-            last_human = c["created_at"]
+        elif not who.endswith("[bot]") and (who == author or is_writer(who)):
+            last_human = max(last_human, c["created_at"])
     return bool(last_agent) and last_human <= last_agent
 
 
@@ -124,7 +137,7 @@ def main() -> int:
             why = "an agent PR is already open"
         elif not forced and labs & SKIP_LABELS:
             why = "label " + ", ".join(sorted(labs & SKIP_LABELS))
-        elif not forced and labs & ANSWERED_LABELS and LABEL_FIX not in labs and answered_and_quiet(n):
+        elif not forced and labs & ANSWERED_LABELS and LABEL_FIX not in labs and quiet(n, issue):
             why = "already answered; no reply since"
         elif n in rejected_for and LABEL_FIX not in labs and not forced:
             why = "a maintainer closed the earlier agent PR"

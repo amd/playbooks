@@ -47,6 +47,30 @@ FIX_MARKER = "<!-- agent-fix"
 CHECK_MARKER = "<!-- agent-check"     # security check + review of a PR
 GATE_MARKER = "<!-- agent-gate"       # merge gate and final approver
 ISSUE_CHECK_MARKER = "<!-- agent-issue-check"
+# Text that reads like a security report. Every noun has a closing \b, and everyday words in
+# LLM playbooks ("tokens", "public key", "exposes", a traceback's trust_remote_code=...) need a
+# qualifier. Checked against the repository's last 600 issues: no match.
+SECURITY_HINT = re.compile(
+    r"\b(?:(?:vulnerabilit(?:y|ies)|CVE-\d{4}-\d+|malicious|malware|backdoor(?:ed|s)?|typo-?squat\w*"
+    r"|remote code execution|RCE|arbitrary (?:code|command) execution|privilege escalation|escalat\w* privileges?"
+    r"|path traversal|directory traversal|XSS|cross[- ]site scripting|(?:command|shell|code|sql|prompt) injections?"
+    r"|unsafe (?:pickle|deseriali[sz]ation))\b"
+    r"|exploit(?:s|ed|able)?\b(?! (?:the|its|all|full|more|every))"
+    r"|(?:unpinned|untrusted)\W+(?:\w+\W+){0,4}trust_remote_code\b|trust_remote_code\W+(?:\w+\W+){0,4}(?:unpinned|untrusted)\b"
+    r"|security (?:(?:issue|problem|hole|flaw|bug|report|advisory|risk|concern)s?|advisories|vulnerabilit\w*)\b"
+    r"|supply[- ]chain attack|compromised (?:package|download|account|source|image|model|credential|token|key)s?\b"
+    r"|(?:leak(?:ed|s|ing)?|exposed|hard-?coded|plain-?text|committed) (?:\w+ ){0,3}"
+    r"(?:api[ _-]?keys?|secrets?|credentials?|passwords?|private keys?|ssh keys?"
+    r"|(?:access|auth|api|bearer|github|hf|hugging ?face|personal access|secret) tokens?)\b)", re.I)
+
+
+def reads_like_security(issue: dict) -> bool:
+    return bool(SECURITY_HINT.search(f"{issue.get('title') or ''}\n{issue.get('body') or ''}"[:200_000]))
+
+
+# An errored PR check: "<!-- agent-check-error fp=<hex> tries=<n> sha=<hex> -->".
+ERROR_RE = re.compile(r"^<!-- agent-check-error fp=([0-9a-f]+) tries=(\d+) ")
+MAX_ERROR_TRIES = 3
 STATUS_CONTEXT = "agent/gate"         # commit status: pending / failure / success
 
 # Paths whose changes always wait for a maintainer, whoever wrote them: the
@@ -192,8 +216,8 @@ def marker_line(body: str) -> str:
 
 def own_comments(n: int, marker: str) -> list[dict]:
     """This automation's comments on issue/PR n whose marker line starts with `marker`, newest first."""
-    return [c for c in reversed(paginate(f"/repos/{REPO}/issues/{n}/comments", limit=500))
-            if c["user"]["login"] == BOT and marker_line(c.get("body") or "").startswith(marker)]
+    return [c for c in reversed(paginate(f"/repos/{REPO}/issues/{n}/comments", limit=EVENT_LIMIT))
+            if (c.get("user") or {}).get("login") == BOT and marker_line(c.get("body") or "").startswith(marker)]
 
 
 def upsert_comment(n: int, marker: str, body: str) -> None:
@@ -228,8 +252,16 @@ def run_url() -> str:
 _WRITERS: dict[str, bool] = {}
 
 
+def login_of(obj: dict | None) -> str:
+    """The login of OBJ's user; GitHub returns a null user for deleted accounts."""
+    return ((obj or {}).get("user") or {}).get("login") or ""
+
+
 def is_writer(login: str | None) -> bool:
-    """The bot itself, or a person with write, maintain or admin access. Fails closed."""
+    """The bot itself, or a person with write, maintain or admin access.
+
+    A user GitHub does not know (404) is not a writer. Any other API error raises and is not
+    cached: answering False would silently drop a maintainer's "changes requested"."""
     if not login:
         return False
     if login == BOT:
@@ -237,23 +269,29 @@ def is_writer(login: str | None) -> bool:
     if login not in _WRITERS:
         try:
             p = gh("GET", f"/repos/{REPO}/collaborators/{urllib.parse.quote(login)}/permission")
-            _WRITERS[login] = p.get("permission") in ("admin", "write") or \
-                p.get("role_name") in ("admin", "maintain", "write")
-        except RuntimeError:
-            _WRITERS[login] = False
+        except RuntimeError as exc:
+            if "HTTP 404" not in str(exc):
+                raise
+            p = {}
+        _WRITERS[login] = p.get("permission") in ("admin", "write") or \
+            p.get("role_name") in ("admin", "maintain", "write")
     return _WRITERS[login]
 
 
 EVENT_LIMIT = 3000
 
 
-def label_events(n: int) -> list[dict] | None:
-    """Labeled and unlabeled events on an issue or PR, oldest first. None when the
-    history is too long to read whole: callers treat that as "cannot tell" and hold."""
+def issue_events(n: int) -> list[dict] | None:
+    """Every event on an issue or PR, oldest first. None when the history is too long to read
+    whole: callers treat that as "cannot tell" and hold."""
     events = paginate(f"/repos/{REPO}/issues/{n}/events", limit=EVENT_LIMIT)
-    if len(events) >= EVENT_LIMIT:
-        return None
-    return [e for e in events if e.get("event") in ("labeled", "unlabeled")]
+    return None if len(events) >= EVENT_LIMIT else events
+
+
+def label_events(n: int) -> list[dict] | None:
+    """Labeled and unlabeled events on an issue or PR, oldest first, or None (see issue_events)."""
+    events = issue_events(n)
+    return None if events is None else [e for e in events if e.get("event") in ("labeled", "unlabeled")]
 
 
 def last_label_event(events: list[dict] | None, label: str) -> dict | None:
@@ -279,40 +317,145 @@ def removed_by_outsider(events: list[dict] | None, label: str) -> bool:
     return bool(e and e.get("event") == "unlabeled" and not is_writer((e.get("actor") or {}).get("login")))
 
 
+# Files an AI coding agent loads as standing instructions from whatever directory it
+# works in. Maintainer-only at any depth, not just at the root.
+AGENT_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json")
+
+
+def is_agent_file(path: str) -> bool:
+    """Case-insensitive: on Windows and macOS, claude.md is CLAUDE.md to Claude Code."""
+    parts = (path or "").lower().split("/")
+    return parts[-1] in {f.lower() for f in AGENT_FILES} or ".claude" in parts[:-1]
+
+
 def maintainer_only(paths: list[str]) -> list[str]:
-    return [p for p in paths if p.startswith(MAINTAINER_ONLY) or p in MAINTAINER_ONLY]
+    return [p for p in paths if p.startswith(MAINTAINER_ONLY) or p in MAINTAINER_ONLY or is_agent_file(p)]
+
+
+REQUIRE = re.compile(r"<!--\s*@require:([a-z0-9-,]+)\s*-->")
+
+
+def playbooks_requiring(paths: list[str], root: Path = ROOT) -> list[str]:
+    """Playbook ids whose README pulls in a changed shared dependency file through
+    <!-- @require:... --> (directly, or through another dependency file), English or zh-CN."""
+    deps = root / "playbooks" / "dependencies"
+    try:
+        reg = json.loads((deps / "registry.json").read_text(encoding="utf-8")).get("dependencies", {})
+    except (OSError, ValueError):
+        return []
+    by_file = {}
+    for dep_id, info in reg.items():
+        by_file.setdefault(str(info.get("file", "")), set()).add(dep_id)
+    changed: set[str] = set()
+    if any(p.endswith("dependencies/registry.json") for p in paths):
+        changed = set(reg)
+    for p in paths:
+        m = re.match(r"(?:localized-playbooks/[^/]+/)?(?:playbooks/)?dependencies/(.+)$", p)
+        if m:
+            changed |= by_file.get(m.group(1), set())
+    # Dependency files that require a changed one change too.
+    grew = True
+    while grew:
+        grew = False
+        for f, ids in by_file.items():
+            if ids <= changed:
+                continue
+            try:
+                text = (deps / f).read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if any(set(m.group(1).split(",")) & changed for m in REQUIRE.finditer(text)):
+                changed |= ids
+                grew = True
+    if not changed:
+        return []
+    out = set()
+    for readme in list(root.glob("playbooks/*/*/README.md")) + list(root.glob("localized-playbooks/*/*/*/README.md")):
+        if readme.parts[-3] not in ("core", "supplemental"):
+            continue
+        try:
+            text = readme.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if any(set(m.group(1).split(",")) & changed for m in REQUIRE.finditer(text)):
+            out.add(readme.parent.name)
+    return sorted(out)
+
+
+COMPARE_FILE_LIMIT = 300   # the compare API lists at most this many files
+
+
+def pinned_files(pr: dict) -> tuple[list[dict], bool]:
+    """(files, complete) for exactly the PR's head commit, from compare/base...head.
+    /pulls/N/files is read later than the head sha and can describe a different push;
+    this cannot. complete is False when the API cut the list short."""
+    cmp = gh("GET", f"/repos/{REPO}/compare/{pr['base']['sha']}...{pr['head']['sha']}")
+    files = cmp.get("files", [])
+    return files, len(files) < COMPARE_FILE_LIMIT
+
+
+def pr_paths(files: list[dict]) -> list[str]:
+    """Every path a PR touches, including the old name of a renamed file."""
+    return [f["filename"] for f in files] + [f["previous_filename"] for f in files if f.get("previous_filename")]
 
 
 # AI attribution the repository does not allow (AGENTS.md): co-author trailers and "Generated with" lines.
 # Anchored to the start of a line, so prose that mentions a tool ("a model generated
 # with Claude was wrong") is not caught; only the trailer and footer forms are.
-AI_NAMES = r"claude|anthropic|copilot|cursor|codex|openai|chatgpt|gpt-?\d|gemini|aider|devin|windsurf|codeium|amazon q"
-ATTRIBUTION = re.compile(
-    rf"^[ \t>*_-]*(?:co-authored-by:[^\n]{{0,200}}?(?:{AI_NAMES})"
-    rf"|(?:\S{{1,4}}\s*)?generated (?:with|by|using) \[?(?:{AI_NAMES})\b)[^\n]*$",
-    re.I | re.M)
+AI_NAMES = r"claude|anthropic|copilot|cursor|codex|openai|chatgpt|gpt-?\d|gemini|aider|devin|windsurf|codeium|amazon q|openhands"
+# Footer and trailer prefixes: quote marks, list bullets, emphasis, an emoji and simple HTML
+# tags ("> ", "🤖 *", "<sub>"), so the usual footer forms are caught.
+_PREFIX = r"^(?:[^\w\n<]|<[a-z]+>){0,16}"
+GENERATED = re.compile(rf"{_PREFIX}generated (?:with|by|using) [^\w\n]{{0,3}}(?:{AI_NAMES})\b[^\n]*$", re.I)
+CO_AUTHOR = re.compile(rf"{_PREFIX}co-authored-by:[ \t]*(?P<name>[^<\n]{{0,200}}?)[ \t]*(?:<(?P<email>[^>\n]{{0,200}})>)?[ \t]*$",
+                       re.I)
+# A co-author is a tool when its email is one the tools use, or its name can only be a tool.
+# Names that are also people's first names (Claude, Devin, Gemini, Jules) count only with no
+# email: "Co-authored-by: Devin Patel <devin.patel@amd.com>" is a person.
+AI_EMAIL = re.compile(
+    r"^(?:noreply@anthropic\.com|noreply@openai\.com|codex@openai\.com|copilot@github\.com"
+    r"|\d+\+copilot@users\.noreply\.github\.com|cursoragent@cursor\.com|aider@aider\.chat|noreply@codeium\.com|openhands@all-hands\.dev"
+    r"|(?:\d+\+)?[\w-]*(?:claude|codex|copilot|cursor|devin|gemini|jules|windsurf|codeium|aider|chatgpt|openai"
+    r"|amazon-q|openhands)[\w-]*\[bot\]@users\.noreply\.github\.com)$", re.I)
+TOOL_NAME = re.compile(
+    r"^(?:claude[ -](?:code|opus|sonnet|haiku|fable)\b.*|github copilot|copilot\b.*|chatgpt\b.*|(?:openai )?codex\b.*"
+    r"|cursor(?: agent)?|devin ai|gemini code assist|amazon q\b.*|gpt-?\d.*|.*\(aider\)|aider|windsurf\b.*"
+    r"|codeium\b.*|openhands\b.*)$", re.I)
+AMBIGUOUS_NAME = re.compile(r"^(?:claude|devin|gemini|jules)$", re.I)
+
+
+def is_attribution(line: str) -> bool:
+    """One line of a commit message or PR body that credits an AI tool. Cut to 1000 characters
+    before matching, so a hostile message cannot make this slow."""
+    line = line[:1000]
+    if GENERATED.match(line):
+        return True
+    m = CO_AUTHOR.match(line)
+    if not m:
+        return False
+    name, email = (m.group("name") or "").strip(), (m.group("email") or "").strip()
+    if email and AI_EMAIL.match(email):
+        return True
+    if TOOL_NAME.match(name):
+        return True
+    return not email and bool(AMBIGUOUS_NAME.match(name))
 
 
 def attribution_lines(text: str) -> list[str]:
-    """AI attribution lines in a commit message or PR body. Each line is cut to 1000
-    characters before matching, so a hostile message cannot make this slow."""
-    out = []
-    for line in (text or "").splitlines():
-        m = ATTRIBUTION.match(line[:1000])
-        if m:
-            out.append(m.group(0).strip()[:120])
-    return out
+    """AI attribution lines in a commit message or PR body."""
+    return [line.strip()[:120] for line in (text or "").splitlines() if is_attribution(line)]
 
 
 def strip_attribution(text: str) -> str:
     """Drop attribution lines from text this automation writes itself (PR titles and bodies)."""
-    return "\n".join(line for line in (text or "").splitlines() if not ATTRIBUTION.match(line[:1000]))
+    return "\n".join(line for line in (text or "").splitlines() if not is_attribution(line))
 
 
-def attribution_findings(n: int, body: str | None) -> list[str]:
-    """AI attribution in a PR description or any of its commit messages. Read fresh on
-    each pass, because editing either does not change the diff fingerprint."""
-    out = [f"PR description: has AI attribution ({line})" for line in attribution_lines(body or "")]
+def attribution_findings(n: int, body: str | None, title: str | None = "") -> list[str]:
+    """AI attribution in a PR title (the squash commit's title), description or any of its
+    commit messages. Read fresh on each pass: editing these does not change the fingerprint."""
+    out = [f"PR title: has AI attribution ({line})" for line in attribution_lines(title or "")]
+    out += [f"PR description: has AI attribution ({line})" for line in attribution_lines(body or "")]
     for c in paginate(f"/repos/{REPO}/pulls/{n}/commits", limit=250):
         for line in attribution_lines(c["commit"]["message"]):
             out.append(f"commit {c['sha'][:7]}: has AI attribution ({line}); the repository does not allow it "
@@ -320,7 +463,7 @@ def attribution_findings(n: int, body: str | None) -> list[str]:
     return out
 
 
-MENTION = re.compile(r"(?<![\w`])@(?=[A-Za-z0-9])")
+MENTION = re.compile(r"(?<!\w)@(?=[A-Za-z0-9])")
 
 
 def neutralize(text: str, limit: int = 60000) -> str:

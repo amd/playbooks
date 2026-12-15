@@ -50,8 +50,48 @@ def secret_values(hdrs: dict[str, str]) -> list[str]:
     return [v for v in vals if len(v) >= 8]
 
 
+def _strings(obj) -> list[str]:
+    if isinstance(obj, dict):
+        return [s for v in obj.values() for s in _strings(v)]
+    if isinstance(obj, list):
+        return [s for v in obj for s in _strings(v)]
+    return [obj] if isinstance(obj, str) else []
+
+
+def runner_secrets() -> list[str]:
+    """Values from the self-hosted runner's own credential files (registration key, OAuth
+    client), so an agent that somehow read them cannot pass them on."""
+    roots = {os.environ.get("AGENT_RUNNER_ROOT", ""), os.path.expanduser("~/actions-runner")}
+    temp = os.environ.get("RUNNER_TEMP")
+    if temp:
+        roots.add(os.path.dirname(os.path.dirname(os.path.abspath(temp))))
+    out = []
+    for root in filter(None, roots):
+        for name in (".credentials", ".credentials_rsaparams", ".runner"):
+            try:
+                with open(os.path.join(root, name), encoding="utf-8-sig") as fh:
+                    out += [s for s in _strings(json.load(fh)) if len(s) >= 16 and "://" not in s]
+            except (OSError, ValueError):
+                continue
+    return out
+
+
+def redact(text: str, limit: int = 300) -> str:
+    """Error text safe to log or post: every gateway secret replaced, then cut to LIMIT."""
+    text = str(text)
+    try:
+        vals = secret_values(headers())
+    except SystemExit:
+        vals = []
+    raw = (os.environ.get("AGENT_LLM_KEY") or "").strip()
+    for v in sorted(set(vals + ([raw] if len(raw) >= 8 else [])), key=len, reverse=True):
+        text = text.replace(v, "[redacted]")
+    return text[:limit]
+
+
 def scan(paths: list[str], hdrs: dict[str, str]) -> list[str]:
-    """Files that contain a secret value."""
+    """Files that contain a secret value: the gateway key or the runner's credentials."""
+    secrets = secret_values(hdrs) + runner_secrets()
     hits = []
     for p in paths:
         try:
@@ -59,7 +99,7 @@ def scan(paths: list[str], hdrs: dict[str, str]) -> list[str]:
                 text = fh.read()
         except OSError:
             continue
-        if any(v in text for v in secret_values(hdrs)):
+        if any(v in text for v in secrets):
             hits.append(p)
     return hits
 

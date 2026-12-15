@@ -5,7 +5,7 @@ description: "Write or edit a playbook in amd/playbooks: folder layout (core vs 
 
 # Playbook authoring (amd/playbooks)
 
-A playbook is code as much as prose: commands inside `<!-- @test -->` blocks run on lab machines through OrchestrAI. `AGENTS.md` is the rulebook; this skill is the operational detail behind it. For the fix agent, `.github/agent/fix-prompt.md` wins over this skill where they disagree. Full references: `playbooks/README.md` (creation guide), `playbooks/TESTING.md` (test tags), `playbooks/AMD_BRANDING_GUIDE.md`, `localized-playbooks/README.md`.
+A playbook is code as much as prose: commands inside `<!-- @test -->` blocks run on lab machines through OrchestrAI. `AGENTS.md` is the rulebook; this skill is the operational detail behind it. For the fix agent, `.github/agent/fix-prompt.md` wins over this skill where they disagree. Full references: `CONTRIBUTING.md` (creation guide, section 3; test tags, section 4), `playbooks/AMD_BRANDING_GUIDE.md`, `localized-playbooks/README.md`.
 
 **Who can do what.** Steps tagged **[agent]** need only Read/Grep/Glob and file edits inside the checkout. Steps tagged **[maintainers only]** need a shell, a git history, hardware or repository settings. The fix agent (`.github/agent/fix-prompt.md`, run by `.github/scripts/agent/run_claude.sh`) has no Bash, no web and no subagents, and edits to `.github/`, `.claude/`, `.git/`, `.agent-in/`, `website/`, `auto-translations/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `LICENSE` and `SECURITY.md` are denied. `verify_patch.py` rejects a patch touching any path outside `playbooks/core/`, `playbooks/supplemental/`, `playbooks/dependencies/`, `playbooks/dependency-versions.json` and `localized-playbooks/zh-CN/`. It must never claim to have run a command.
 
@@ -55,14 +55,14 @@ Device ids are the ones in `.github/orchestrai-config.yml` `device_families`: `h
 
 ## 4. playbook.json [agent, with frozen fields]
 
-Required by `.github/scripts/validate_playbooks.py`: `id`, `title`, `description`, `time`, `supported_platforms`, `developed`, `published`, `authors` (`authors` not required under `backup/`). Note `developed` is enforced by the validator even though the table in `playbooks/README.md` omits it.
+Required by `.github/scripts/validate_playbooks.py`: `id`, `title`, `description`, `time`, `supported_platforms`, `developed`, `published`, `authors` (`authors` not required under `backup/`). Note `developed` is enforced by the validator even though the field table in `CONTRIBUTING.md` omits it.
 
 | Field | Rule |
 |---|---|
 | `id` | Equals the folder name. Never change it. |
 | `title` | Feeds the bug-report dropdown (`id - Title`) generated into `.github/ISSUE_TEMPLATE/bug_report.yml`. Changing it makes `gen_issue_template_playbooks.py --check` fail, and the fix agent cannot regenerate that file, so its patch is rejected. Do not retitle in an agent fix. |
 | `description` | 100-150 characters. In JSON write the trademark sign as `\u2122`. |
-| `authors` | Non-empty list of `{name, github, github_url, type}`; `github` and `github_url` both set or both `null`; `type` is `amd` or `community`. Unknown: the `Anonymous` placeholder from `playbooks/README.md`. |
+| `authors` | Non-empty list of `{name, github, github_url, type}`; `github` and `github_url` both set or both `null`; `type` is `amd` or `community`. |
 | `supported_platforms` | Device to OS list (`windows`, `linux`); what the site shows. Not empty. |
 | `unsupported_platforms` | Device to `[{platform, reason}]`; why a device is not offered. |
 | `tested_platforms` | What nightly CI runs. **Frozen for the agent.** |

@@ -25,8 +25,8 @@ jobs:
       contents: read
     env:
       AGENT_MODEL: ${{ vars.AGENT_MODEL }}
-      AGENT_LLM_BASE_URL: ${{ vars.AGENT_LLM_BASE_URL || 'https://llm-api.amd.com/Anthropic' }}
-      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_LLM_BASE_URL: ${{ vars.AGENT_LLM_BASE_URL }}
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || vars.LLM_BASE_URL }}
       AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
       CLAUDE_CODE_VERSION: ${{ vars.CLAUDE_CODE_VERSION }}
       AGENT_REVIEW_MODEL: ${{ vars.AGENT_REVIEW_MODEL }}
@@ -48,7 +48,8 @@ jobs:
           uname -a
       - name: Install Claude Code
         run: |
-          echo "CLAUDE_BIN=$(bash .github/scripts/agent/install_claude.sh)" >> "$GITHUB_ENV"
+          bin=$(bash .github/scripts/agent/install_claude.sh)
+          echo "CLAUDE_BIN=$bin" >> "$GITHUB_ENV"
       - name: Claude Code answers on the requested model
         env:
           AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}
@@ -94,8 +95,11 @@ jobs:
     steps:
       - name: Open, update or close the tracking issue
         run: |
-          TITLE="[agent] canary failing"
-          N=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // ""')
+          export TITLE="[agent] canary failing"
+          # Only the bot's own issue with exactly this title: an outsider's look-alike issue is ignored.
+          N=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --author app/github-actions \
+                --search "\"$TITLE\" in:title" --json number,title,author \
+                --jq '[.[] | select(.title == env.TITLE and .author.login == "app/github-actions")][0].number // ""')
           if [ "$RESULT" = "success" ]; then
             [ -n "$N" ] && gh issue close "$N" -R "$GITHUB_REPOSITORY" --comment "Canary passed: $RUN_URL"
             exit 0

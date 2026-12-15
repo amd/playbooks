@@ -90,9 +90,11 @@ jobs:
       matrix:
         pr: ${{ fromJSON(needs.prefetch.outputs.matrix) }}
     env:
-      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || vars.LLM_BASE_URL }}
       AGENT_REVIEW_MODEL: ${{ vars.AGENT_REVIEW_MODEL }}
       AGENT_SECURITY_MODEL: ${{ vars.AGENT_SECURITY_MODEL }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT_MODEL_FALLBACK: ${{ vars.AGENT_MODEL_FALLBACK }}
       AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
       PYTHONUTF8: '1'
     steps:

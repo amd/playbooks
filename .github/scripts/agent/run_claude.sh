@@ -22,7 +22,11 @@ python3 "$HERE/gateway.py" mask
 ANTHROPIC_CUSTOM_HEADERS="$(python3 "$HERE/gateway.py" claude-headers)" || exit 1
 export ANTHROPIC_CUSTOM_HEADERS
 unset AGENT_LLM_KEY
-export ANTHROPIC_BASE_URL="${AGENT_LLM_BASE_URL:-https://llm-api.amd.com/Anthropic}"
+if [ -z "${AGENT_LLM_BASE_URL:-}" ]; then
+  echo "::error::Set the repository variable AGENT_LLM_BASE_URL to the gateway's Anthropic endpoint" >&2
+  exit 1
+fi
+export ANTHROPIC_BASE_URL="$AGENT_LLM_BASE_URL"
 # A placeholder: the gateway authenticates on the subscription-key header.
 export ANTHROPIC_API_KEY="gateway-placeholder"
 export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
@@ -30,6 +34,9 @@ export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1
 export DISABLE_TELEMETRY=1
 export DISABLE_AUTOUPDATER=1
+# No memory carried between runs or into the fallback run: auto memory off, and each run
+# gets its own empty config directory (a reused runner's ~/.claude is never loaded).
+export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 unset CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN GITHUB_TOKEN
 
 # No Edit/Write allow rule: acceptEdits approves edits inside the working directory
@@ -39,15 +46,32 @@ DENY="Bash,WebFetch,WebSearch,Task,NotebookEdit"
 for p in .github .claude .git .agent-in website auto-translations; do
   DENY="$DENY,Edit($p/**),MultiEdit($p/**),Write($p/**)"
 done
-for f in AGENTS.md CLAUDE.md REVIEW.md LICENSE SECURITY.md; do
+for f in AGENTS.md CLAUDE.md REVIEW.md LICENSE SECURITY.md .gitmodules .gitattributes; do
   DENY="$DENY,Edit($f),MultiEdit($f),Write($f)"
 done
-# Not //home or ~ as a whole: a self-hosted runner's work directory (and so this
-# checkout) usually lives under the runner user's home. Dotfiles there are denied.
+# Instruction files Claude Code loads from any directory it reads: never at any depth.
+# Nor git metadata at any depth (a nested .git file or directory makes a submodule or gitlink).
+for f in "**/CLAUDE.md" "**/CLAUDE.local.md" "**/AGENTS.md" "**/.claude/**" "**/.mcp.json" "**/.git" "**/.git/**"; do
+  DENY="$DENY,Edit($f),MultiEdit($f),Write($f)"
+done
+# Reads are allowed only inside the checkout (the --allowedTools rules below), so
+# the runner's own files (.credentials, .runner, _diag/) one level up are out of
+# reach. Verified with Claude Code 2.1.345: a bare "Read" allow rule reads them.
+# The denies here are a second layer. Not //home or ~ as a whole: a self-hosted
+# runner's work directory usually lives under the runner user's home.
 for p in //proc //sys //dev //etc //root //run //var "~/.*"; do
   DENY="$DENY,Read($p/**),Grep($p/**),Glob($p/**)"
 done
 DENY="$DENY,Read(~/.*),Read(//proc/*/environ),Read(//proc/self/**)"
+# The runner's install and work directories, above the checkout.
+# AGENT_RUNNER_ROOT names the runner's install directory when _work is not inside it.
+if [ -n "${RUNNER_TEMP:-}" ]; then
+  WORK_DIR="$(dirname "$RUNNER_TEMP")"
+  RUNNER_ROOT="${AGENT_RUNNER_ROOT:-$(dirname "$WORK_DIR")}"
+  for p in "$RUNNER_ROOT/.*" "$RUNNER_ROOT/_diag/**" "$WORK_DIR/_temp/**" "$WORK_DIR/_actions/**"; do
+    DENY="$DENY,Read(/$p),Grep(/$p),Glob(/$p)"
+  done
+fi
 # Absolute directories the agent must never write: the copied scripts that run
 # after it with the key, and any checkout it is not working in. Space-separated.
 for p in ${AGENT_DENY_ABS:-}; do
@@ -57,15 +81,18 @@ done
 run() {
   local model="$1"
   echo "model: $model" >&2
-  "$CLAUDE_BIN" -p "$(cat "$PROMPT_FILE")" \
+  local cfg
+  cfg="$(mktemp -d)" || return 1
+  CLAUDE_CONFIG_DIR="$cfg" "$CLAUDE_BIN" -p "$(cat "$PROMPT_FILE")" \
     --model "$model" \
     --output-format json \
     --max-turns "$TURNS" \
     --permission-mode acceptEdits \
-    --allowedTools "Read,Grep,Glob" \
+    --allowedTools "Read(./**),Grep(./**),Glob(./**)" \
     --disallowedTools "$DENY" \
     > "$RESULT" 2> "${RESULT%.json}.stderr"
   local rc=$?
+  rm -rf "$cfg"
   python3 "$HERE/check_run.py" "$RESULT" "$model"
   local ok=$?
   [ $rc -eq 0 ] && [ $ok -eq 0 ]

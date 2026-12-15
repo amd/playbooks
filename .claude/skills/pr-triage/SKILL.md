@@ -83,31 +83,36 @@ branches and dispatches workflows. Dispatch the workflow instead (section 5).
 
 ## 3. The merge bar
 
-Rows 1-17 follow `assess()` in `merge_prefetch.py`; 18-20 come after it. Stop at the first rule that fails; that is
+Rows 1-22 follow `assess()` in `merge_prefetch.py`; 23-25 come after it. Stop at the first rule that fails; that is
 the PR's next action.
 
 | # | Rule | Gate verdict if it fails | What you do |
 |---|---|---|---|
-| 1 | Not a draft; no `agent-hold` or `needs-human` | skip | Nothing, unless you are the one releasing the hold |
-| 2 | Agent PR (branch `agent/issue-`, author `github-actions[bot]`) carries `agent-authored` | hold | Publishing did not finish; read the `agent-fix.yml` run |
-| 3 | The newest change to `agent-hold` or `needs-human` is not a removal by someone without write access; the label history is readable (under 3000 events) | hold | Look at why the label came off; adding and removing it yourself clears this |
-| 4 | No one with write access has "changes requested" as their latest review (over 3000 reviews also holds) | hold | That reviewer approves or dismisses their review |
-| 5 | No AI attribution (`Co-Authored-By:` an AI, "Generated with …") in the description or any commit message, re-read on every pass | hold | The author edits the description or rewords the commits |
-| 6 | Fewer than 3000 changed files | hold | Split the PR |
-| 7 | `agent-check` marker exists with the current `fp` | wait | Re-run the agent checks; if the `AGENT_PR_CHECKS` variable is `off`, none will come: review it yourself |
-| 8 | `security=pass` | skip | Read the findings table; the author fixes, or you judge it a false positive and say why |
-| 9 | `review=approve` and `merge_ok=yes`. Any automatic finding from `verify_patch.py` (new package, model repo, image, GitHub repo or domain; risky command; test-tag change; AI attribution) forces `merge_ok=no` | skip | `comment` or `merge_ok=no` means the reviewer wanted a person: do the review yourself (section 4) |
-| 10 | No path under `.github/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `auto-translations/`, `website/`, `LICENSE`, `SECURITY.md` | hold | A maintainer reviews and merges by hand; CODEOWNERS names who |
-| 11 | Agent PR has `agent-automerge-eligible`, added by the automation or a writer. The fix agent adds it only when the patch checks passed and the issue came from a writer, or a writer asked with `agent-fix` after the last outside text | hold | Review the reasons in the PR body; merge by hand or close |
-| 12 | Fork PR changes nothing hardware CI would run after the merge: no tested playbook, no shared dependency step (English or zh-CN), no file with test tags, no `playbook.json` with platforms (renames count on both sides) | hold | See "Fork PRs" below |
-| 13 | GitHub has computed mergeability; no conflicts (`dirty`) | wait / hold | Author resolves conflicts |
-| 14 | Up to date with main | wait | Gate updates same-repo branches itself; a fork author updates theirs |
-| 15 | Required checks green on the **head** commit: `Playbook Structure & Contract Validation`, `Website Build Check`, `Test Gate (Required Tests)` | wait / hold | Re-run or fix |
-| 16 | Hardware gate `Test Gate (Required)` green, unless fork or `agent-no-hw-tests` (honored only when the automation or a writer added it) | wait / hold | Needed for agent PRs and any PR touching a hardware-tested playbook |
-| 17 | Not `blocked` by a branch rule | hold | Usually a missing human approval: review it yourself |
-| 18 | `AGENT_AUTOMERGE` not `off` | hold ("automatic merging is switched off") | Merge by hand after your own review, or leave it |
-| 19 | Final approver (`approve-prompt.md`, run by `merge_approve.py`) answers `merge` | `needs-human` added | Read its reason in the Merge status comment |
-| 20 | At merge time (`merge_act.py`): head SHA unchanged, no hold label, no new "changes requested", no AI attribution, mergeable state still clean | not merged | Nothing to do; the next pass decides again |
+| 1 | Not a draft | skip | Nothing |
+| 2 | Opened against `main` in `amd/playbooks` | skip | PRs into other branches are never merged by the gate |
+| 3 | No `agent-hold` or `needs-human` | skip | Nothing, unless you are the one releasing the hold |
+| 4 | Agent PR (branch `agent/issue-`, author `github-actions[bot]`) carries `agent-authored` | hold | Publishing did not finish; read the `agent-fix.yml` run |
+| 5 | Any other PR was opened by someone with write access | hold | Outside contributions always need a maintainer: the agents' checks are advice. Review it yourself (section 4) and merge by hand |
+| 6 | A PR not opened by the automation does not use an `agent/issue-` branch | hold | Ask the author to rename the branch |
+| 7 | The newest change to `agent-hold` or `needs-human` is not a removal by someone without write access; the label history is readable (under 3000 events) | hold | Look at why the label came off; adding and removing it yourself clears this |
+| 8 | No one with write access has "changes requested" as their latest review (over 3000 reviews also holds) | hold | That reviewer approves or dismisses their review |
+| 9 | No AI attribution (`Co-Authored-By:` an AI, "Generated with …") in the title, the description or any commit message, re-read on every pass | hold | The author edits the description or rewords the commits |
+| 10 | Fewer than 300 changed files (the compare API lists no more) | hold | Split the PR |
+| 11 | `agent-check` marker exists with the current `fp` | wait | Re-run the agent checks; if the `AGENT_PR_CHECKS` variable is `off`, none will come: review it yourself. A check that errors three times on the same changes adds `needs-human` and is not retried |
+| 12 | `security=pass` | skip | Read the findings table; the author fixes, or you judge it a false positive and say why |
+| 13 | `review=approve` and `merge_ok=yes`. Any automatic finding from `verify_patch.py` (new package, model repo, image, GitHub repo or domain; risky command; test-tag change; AI attribution) forces `merge_ok=no` | skip | `comment` or `merge_ok=no` means the reviewer wanted a person: do the review yourself (section 4) |
+| 14 | No path under `.github/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `auto-translations/`, `website/`, `LICENSE`, `SECURITY.md`, and no agent instruction file (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.claude/`) at any depth | hold | A maintainer reviews and merges by hand; CODEOWNERS names who |
+| 15 | Agent PR has `agent-automerge-eligible`, added by the automation or a writer. The fix agent adds it only when the patch checks passed and the issue came from a writer, or a writer asked with `agent-fix` after the last outside text | hold | Review the reasons in the PR body; merge by hand or close |
+| 16 | Agent PR: the PR body names the commit the patch checks ran on, and every other commit is a clean merge from main or the gate's own branch update | hold | Someone pushed to the agent branch; review it by hand |
+| 17 | Fork PR changes nothing hardware CI would run after the merge: no tested playbook, no shared dependency step (English or zh-CN), no file with test tags, no `playbook.json` with platforms (renames count on both sides) | hold | See "Fork PRs" below |
+| 18 | GitHub has computed mergeability; no conflicts (`dirty`); the head did not move while the gate read it | wait / hold | Author resolves conflicts |
+| 19 | Up to date with main | wait | Gate updates same-repo branches itself; a fork author updates theirs |
+| 20 | Required checks green on the **head** commit: `Playbook Structure & Contract Validation`, `Website Build Check`, `Test Gate (Required Tests)` | wait / hold | Re-run or fix |
+| 21 | Hardware gate `Test Gate (Required)` green, unless fork or `agent-no-hw-tests` (honored only when the automation or a writer added it). Only runs for a pull request, or dispatched by the automation, count. If none has run on a PR that needs one, the gate starts it | wait / hold | Needed for agent PRs and any PR touching a hardware-tested playbook |
+| 22 | Not `blocked` by a branch rule | hold | Usually a missing human approval: review it yourself |
+| 23 | `AGENT_AUTOMERGE` not `off` | hold ("automatic merging is switched off") | Merge by hand after your own review, or leave it |
+| 24 | Final approver (`approve-prompt.md`, run by `merge_approve.py`) answers `merge` | `needs-human` added | Read its reason in the Merge status comment |
+| 25 | At merge time (`merge_act.py`): base still `main`, head SHA unchanged, no hold label, no new "changes requested", no AI attribution, the check still `security=pass`, `review=approve`, `merge_ok=yes`, mergeable state still clean | not merged | Nothing to do; the next pass decides again |
 
 Which playbooks have hardware tests:
 
@@ -205,10 +210,12 @@ gh pr merge $N -R amd/playbooks --squash --match-head-commit <head-sha>
 ## Fork PRs
 
 OrchestrAI does not test fork code, and `!orc` refuses forks. A fork PR that changes a
-hardware-tested playbook is held (rule 9). To test it, push the same commit to a branch in
+hardware-tested playbook is held (rule 17), and any PR from someone without write access is
+held anyway (rule 5). To test it, push the same commit to a branch in
 `amd/playbooks`, open a PR from that branch that credits the author and links the original,
-and close the fork PR with a pointer. A fork PR touching only untested playbooks or prose can
-merge through the normal gate once its CI runs are approved.
+and close the fork PR with a pointer. A fork PR from a writer that touches only untested
+playbooks or prose can merge through the normal gate once its CI runs are approved; an
+outside contributor's PR is always merged by a maintainer.
 
 ## 7. Issues
 

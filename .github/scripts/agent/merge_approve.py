@@ -41,16 +41,18 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     pr = json.loads(args.pr.read_text(encoding="utf-8"))
-    model = model_for("approver")
+    model = ""
     data = build_data(pr)
     if pr["diff_truncated"]:
         v = {"decision": "hold", "reason": "The diff is too large for the final approver to read in full.",
              "model": "(none: deterministic)"}
     else:
         try:
+            model = model_for("approver")
             v = ask_json(model, prompt("approve-prompt.md"), data, validate, 3000)
-        except (RuntimeError, ValueError) as exc:
-            v = {"decision": "error", "reason": str(exc)[:300], "model": model}
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            v = {"decision": "error", "reason": f"{type(exc).__name__}: {str(exc)[:300]}",
+                 "model": model or "(not configured)"}
     v.update({"pr": pr["number"], "head_sha": pr["head_sha"]})
     args.out.write_text(json.dumps(v, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"#{pr['number']}: {v['decision']}")

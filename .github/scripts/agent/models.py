@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -37,12 +38,29 @@ def current(role: str) -> str:
     return (os.environ.get(load()["roles"][role]["var"]) or "").strip()
 
 
+# Checkers of the fix agent's work, which must not be the model that did the work.
+INDEPENDENT = ("security", "review", "approver", "issue")
+FIX_VARS = ("AGENT_MODEL", "AGENT_MODEL_FALLBACK")
+
+
+def same_base(a: str, b: str) -> bool:
+    strip = lambda m: re.sub(r"\[.*?\]$", "", m.strip()).lower()  # noqa: E731
+    return bool(a and b) and strip(a) == strip(b)
+
+
 def resolve(role: str) -> str:
     model = current(role)
+    var = load()["roles"][role]["var"]
     if not model:
-        var = load()["roles"][role]["var"]
         raise Unset(f"Repository variable {var} is not set: set it to the gateway model for the {role} role "
                     f"(gh variable set {var} --body <model> -R amd/playbooks).")
+    if role in INDEPENDENT:
+        for fv in FIX_VARS:
+            if same_base(model, os.environ.get(fv) or ""):
+                raise Unset(f"{var} names the same model as {fv}; a checker must be a different model from the "
+                            "fix agent it checks.")
+    if role == "review" and same_base(model, os.environ.get("AGENT_SECURITY_MODEL") or ""):
+        raise Unset(f"{var} names the same model as AGENT_SECURITY_MODEL; the two PR checks must differ.")
     return model
 
 

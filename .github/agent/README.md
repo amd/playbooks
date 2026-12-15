@@ -16,12 +16,13 @@ Agents work every open issue and pull request in this repository. All model call
 
 All of these must hold:
 
+0. The PR targets `main`, and either the automation opened it or someone with write access did. **A PR from anyone else is never merged automatically:** the security check and review still run and post their verdict (and the bot never approves it), and a maintainer reviews and merges it.
 1. The security check passed and the review approved with `merge_ok` on the PR's **current** changes. Any automatic finding from `verify_patch.py` (a new package, model repo, container image, GitHub repo or domain, a risky command, a test-tag change) sets `merge_ok` to no.
 2. It changes nothing under `.github/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `SECURITY.md`, `LICENSE`, `auto-translations/`, `website/`. Those always wait for a maintainer.
 3. No one with write access has "changes requested" as their latest review.
-4. No commit message and not the description carries AI attribution (a `Co-Authored-By:` trailer for an AI, or a "Generated with …" footer). This is re-read on every pass.
+4. No commit message, title or description carries AI attribution (a `Co-Authored-By:` trailer for an AI, or a "Generated with …" footer). This is re-read on every pass.
 5. An agent PR passed the patch checks (`agent-automerge-eligible`), and that label came from the automation or a writer. The fix agent adds it only when the issue came from a writer, or a writer added `agent-fix` after the last text from anyone else (issue body or comment). Otherwise the PR gets `needs-human`.
-6. A fork PR changes nothing hardware CI would run after the merge (tested playbooks, shared dependency steps, test tags, platform lists), because OrchestrAI does not run fork code.
+6. A fork PR (from a writer) changes nothing hardware CI would run after the merge (tested playbooks, shared dependency steps, test tags, platform lists), because OrchestrAI does not run fork code.
 7. The required checks passed on the head commit, and the hardware gate (`Test Gate (Required)`) passed. `agent-no-hw-tests` skips the hardware wait only when the automation or a writer added it.
 8. The branch is up to date with main (the gate updates same-repo branches itself) and has no conflicts.
 9. The final approver answered `merge`.
@@ -59,8 +60,8 @@ All of these must hold:
 | `AGENT_APPROVER_MODEL` | **required** | Final approver (never the fix agent's model) |
 | `AGENT_ISSUE_CHECK_MODEL` | **required** | Second opinion on declines and questions |
 | `LLM_MODEL`, `LLM_JUDGE_MODEL` | **required** | Translation and its judge (`translate-playbooks.yml`) |
-| `AGENT_LLM_BASE_URL` | `https://llm-api.amd.com/Anthropic` | Claude Code endpoint |
-| `AGENT_CHAT_BASE_URL` | `https://llm-api.amd.com/Unified/v1` | Endpoint for the checker models |
+| `AGENT_LLM_BASE_URL` | **required** | The gateway's Anthropic endpoint, for Claude Code |
+| `AGENT_CHAT_BASE_URL` | `LLM_BASE_URL` | The gateway's OpenAI-compatible endpoint, for the checker models |
 | `AGENT_LLM_USER` | none | `user` header, if the gateway asks for one |
 | `AGENT_MERGE_METHOD` | `squash` | Merge method |
 | `CLAUDE_CODE_VERSION` | **required** (an exact version) | Pins the Claude Code CLI. Every install route must report this version; the canary fails until it is set. Bump it with the model, and run the canary after. |
@@ -76,6 +77,6 @@ Secret: `AGENT_LLM_KEY`, either the gateway subscription key on its own or a JSO
 - **PR code never runs in these workflows.** Diffs are data.
 - **Every model is checked.** The fix agent's run fails if the gateway answered with a different model than requested.
 - **Model text is neutralized before posting.** @-mentions and hidden markers are escaped and length is capped. The gates read a marker only from the last line of this automation's own comments, so PR or model text cannot forge one.
-- **Security reports stay private.** When an issue reads like a security report, or the fix agent flags one, the automation only points to `SECURITY.md` and adds `needs-human`. A writer's `agent-fix` overrides the text check, not the agent's flag.
+- **Security reports stay private.** When an issue reads like a security report, or the fix agent flags one, the automation only points to `SECURITY.md` and adds `needs-human`. The fix job also drops the patch and the agent's notes before uploading its result, since workflow artifacts in a public repository can be downloaded. A writer's `agent-fix` does not bring the patch back; a maintainer makes that change by hand.
 - **What a model could not see cannot merge.** A diff too large to check in full fails the security check and is held from merging, without asking a model.
 - **Three independent models must agree before anything merges**, none of which wrote the change, on top of every required and hardware check.

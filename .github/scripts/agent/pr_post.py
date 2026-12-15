@@ -22,7 +22,8 @@ import argparse
 import json
 from pathlib import Path
 
-from common import (BOT, CHECK_MARKER, LABEL_NEEDS_HUMAN, REPO, gh, log, neutralize, run_url, set_status, summary,
+from common import (BOT, CHECK_MARKER, ERROR_RE, LABEL_NEEDS_HUMAN, MAX_ERROR_TRIES, REPO, find_comment, gh,
+                    is_writer, marker_line, log, neutralize, run_url, set_status, summary,
                     upsert_comment)
 
 ICON = {"blocking": "🔴", "major": "🟠", "minor": "🟡", "nit": "⚪"}
@@ -44,10 +45,16 @@ def table(findings: list[dict]) -> list[str]:
     return rows + [""]
 
 
-def render(c: dict, outcome: str) -> str:
+def error_tries(n: int, fp: str) -> int:
+    """How many checks of change set FP have already errored on PR N."""
+    m = ERROR_RE.match(marker_line(find_comment(n, CHECK_MARKER) or ""))
+    return int(m.group(2)) if m and m.group(1) == fp else 0
+
+
+def render(c: dict, outcome: str, tries: int = 1) -> str:
     s, r = c["security"], c["review"]
     errored = s["verdict"] == "error" or r["verdict"] == "error"
-    marker = (f"{CHECK_MARKER}-error sha={c['head_sha']} -->" if errored else
+    marker = (f"{CHECK_MARKER}-error fp={c['fingerprint']} tries={tries} sha={c['head_sha']} -->" if errored else
               f"{CHECK_MARKER} fp={c['fingerprint']} sha={c['head_sha']} security={s['verdict']} "
               f"review={r['verdict']} merge_ok={'yes' if r.get('merge_ok') else 'no'} -->")
     lines = [f"### Automated checks: {outcome}", "",
@@ -73,6 +80,13 @@ def try_call(n: int, what: str, method: str, path: str, body: dict) -> None:
         log(f"::warning::#{n}: could not {what}: {str(exc)[:300]}")
 
 
+def writer(login: str) -> bool:
+    try:
+        return is_writer(login)
+    except RuntimeError:  # permission lookup failed: do not approve
+        return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", type=Path, required=True)
@@ -87,22 +101,31 @@ def main() -> int:
     if stale:
         log(f"#{n} moved on to {pr['head']['sha'][:7]}; recording this check of {sha[:7]} without a review")
     s, r = c["security"]["verdict"], c["review"]["verdict"]
-    human = pr["user"]["login"] != BOT
+    human = (pr.get("user") or {}).get("login") != BOT
 
+    tries = 1
     if "error" in (s, r):
-        outcome, state, desc, event = "incomplete, will retry", "pending", \
-            "An agent check did not complete; retrying on the next sweep", None
+        tries = error_tries(n, c["fingerprint"]) + 1
+        if tries >= MAX_ERROR_TRIES:
+            outcome, state, desc, event = f"incomplete after {tries} tries, needs a maintainer", "pending", \
+                "An agent check keeps failing to complete; a maintainer has to look", None
+        else:
+            outcome, state, desc, event = "incomplete, will retry", "pending", \
+                "An agent check did not complete; retrying on the next sweep", None
     elif s == "fail" or r == "request_changes":
         why = "security check failed" if s == "fail" else "review requested changes"
         outcome, state, desc, event = "blocked", "failure", f"Blocked: {why}", "REQUEST_CHANGES"
     else:
         outcome = "passed" if r == "approve" else "passed with comments"
         state, desc = "success", "Security check passed; review " + ("approved" if r == "approve" else "commented")
-        event = "APPROVE" if r == "approve" else None
+        # An approval from the bot must never count toward a review requirement for an outside author.
+        event = "APPROVE" if r == "approve" and writer((pr.get("user") or {}).get("login", "")) else None
     # The status is per commit, so it is right even for a superseded head.
     set_status(sha, state, desc, run_url() if state == "pending" else pr["html_url"])
     # The comment carries the fingerprint marker; write it before anything that can fail.
-    upsert_comment(n, CHECK_MARKER, render(c, outcome))
+    upsert_comment(n, CHECK_MARKER, render(c, outcome, tries))
+    if tries >= MAX_ERROR_TRIES and not stale:
+        try_call(n, "label needs-human", "POST", f"/repos/{REPO}/issues/{n}/labels", {"labels": [LABEL_NEEDS_HUMAN]})
 
     if stale:
         pass

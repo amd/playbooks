@@ -65,8 +65,8 @@ jobs:
     permissions:
       contents: read
     env:
-      AGENT_LLM_BASE_URL: ${{ vars.AGENT_LLM_BASE_URL || 'https://llm-api.amd.com/Anthropic' }}
-      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || 'https://llm-api.amd.com/Unified/v1' }}
+      AGENT_LLM_BASE_URL: ${{ vars.AGENT_LLM_BASE_URL }}
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || vars.LLM_BASE_URL }}
       AGENT_LLM_USER: ${{ vars.AGENT_LLM_USER }}
       CLAUDE_CODE_VERSION: ${{ vars.CLAUDE_CODE_VERSION }}
       PYTHONUTF8: '1'
@@ -88,7 +88,10 @@ jobs:
           name: model-watch-state
           path: ${{ runner.temp }}/state
       - name: Install Claude Code
-        run: echo "CLAUDE_BIN=$(bash .github/scripts/agent/install_claude.sh)" >> "$GITHUB_ENV"
+        run: |
+          # An assignment fails the step when the install fails; echo "X=$(...)" would not.
+          bin=$(bash .github/scripts/agent/install_claude.sh)
+          echo "CLAUDE_BIN=$bin" >> "$GITHUB_ENV"
       - name: Evaluate
         env:
           AGENT_LLM_KEY: ${{ secrets.AGENT_LLM_KEY }}

@@ -34,7 +34,7 @@ def check(result: dict, requested: str) -> list[str]:
         used = [base_model(m) for m in usage]
         # Claude Code may also call a small model for housekeeping; the requested
         # model must be among those used.
-        if not any(u == want or u.startswith(want) for u in used):
+        if not any(re.fullmatch(re.escape(want) + r"(-\d{4}-?\d{2}-?\d{2})?", u) for u in used):
             problems.append(f"requested {requested} but the gateway answered with {sorted(usage)}")
     return problems
 

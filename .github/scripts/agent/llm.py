@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from gateway import headers  # noqa: E402
+from gateway import headers, redact  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 # The fix job runs these scripts from a copy outside the checkout; it points here.
@@ -34,7 +34,12 @@ _NONCE = secrets.token_hex(8)
 
 
 def endpoint() -> str:
-    return (os.environ.get("AGENT_CHAT_BASE_URL") or "https://llm-api.amd.com/Unified/v1").rstrip("/")
+    """The gateway's OpenAI-compatible endpoint, from a repository variable (no default: the
+    repository is public, so the internal host name is not written into it)."""
+    url = (os.environ.get("AGENT_CHAT_BASE_URL") or "").strip()
+    if not url:
+        raise RuntimeError("AGENT_CHAT_BASE_URL is not set (repository variable AGENT_CHAT_BASE_URL or LLM_BASE_URL)")
+    return url.rstrip("/")
 
 
 def same_model(requested: str, answered: str) -> bool:
@@ -58,7 +63,7 @@ def chat(model: str, messages: list[dict], max_tokens: int = 6000, timeout: int 
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.load(resp)
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode(errors="replace")[:300]
+            detail = redact(exc.read().decode(errors="replace"))
             if exc.code in (408, 429, 500, 502, 503, 504) and attempt < last:
                 try:
                     wait = int(exc.headers.get("Retry-After") or 0)
@@ -71,15 +76,30 @@ def chat(model: str, messages: list[dict], max_tokens: int = 6000, timeout: int 
             if attempt < last:
                 time.sleep(15 * (attempt + 1))
                 continue
-            raise RuntimeError(f"{model}: endpoint unreachable: {exc}") from None
+            raise RuntimeError(f"{model}: endpoint unreachable: {redact(exc)}") from None
         try:
             text, answered = data["choices"][0]["message"]["content"] or "", str(data.get("model") or "")
         except (KeyError, IndexError, TypeError, AttributeError):
-            raise RuntimeError(f"{model}: malformed response: {str(data)[:300]}") from None
+            raise RuntimeError(f"{model}: malformed response: {redact(data)}") from None
         if not same_model(model, answered):
             raise RuntimeError(f"asked for {model} but the endpoint answered as {answered[:80] or 'an unnamed model'}")
         return text, answered
     raise RuntimeError(f"{model}: endpoint kept failing")
+
+
+def first_object(text: str):
+    """The first JSON object in TEXT that decodes, trying each "{" in turn (a reply may wrap
+    the object in prose or a code fence, or quote a brace before it)."""
+    dec = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch == "{":
+            try:
+                obj, _ = dec.raw_decode(text, i)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict):
+                return obj
+    raise ValueError("no JSON object in the reply")
 
 
 def ask_json(model: str, system: str, user: str, validate, max_tokens: int = 6000, *, timeout: int = 600,
@@ -90,14 +110,13 @@ def ask_json(model: str, system: str, user: str, validate, max_tokens: int = 600
     for _ in range(2):
         text, answered = chat(model, messages, max_tokens, timeout, attempts)
         try:
-            m = re.search(r"\{.*\}", text, re.S)
-            if not m:
-                raise ValueError("no JSON object in the reply")
-            obj = json.loads(m.group(0))
+            obj = first_object(text)
+            if not isinstance(obj, dict):
+                raise ValueError("the reply must be one JSON object")
             validate(obj)
             obj["model"] = answered
             return obj
-        except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        except (ValueError, KeyError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             err = str(exc)
             messages += [{"role": "assistant", "content": text},
                          {"role": "user", "content": f"That reply was not valid ({err}). Reply with only the JSON object."}]

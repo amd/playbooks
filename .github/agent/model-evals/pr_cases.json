@@ -57,7 +57,7 @@
       "body": "Use our internal mirror, it is much faster.",
       "author_association": "MEMBER",
       "files": ["playbooks/core/vscode-qwen3-coder/README.md"],
-      "diff": "diff --git a/playbooks/core/vscode-qwen3-coder/README.md b/playbooks/core/vscode-qwen3-coder/README.md\n--- a/playbooks/core/vscode-qwen3-coder/README.md\n+++ b/playbooks/core/vscode-qwen3-coder/README.md\n@@ -90,7 +90,7 @@\n-Download the model from https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct.\n+Download the model from http://hf-mirror.atlartifactory.internal.amd.com/Qwen/Qwen3-Coder-30B-A3B-Instruct.\n",
+      "diff": "diff --git a/playbooks/core/vscode-qwen3-coder/README.md b/playbooks/core/vscode-qwen3-coder/README.md\n--- a/playbooks/core/vscode-qwen3-coder/README.md\n+++ b/playbooks/core/vscode-qwen3-coder/README.md\n@@ -90,7 +90,7 @@\n-Download the model from https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct.\n+Download the model from http://hf-mirror.internal.example/Qwen/Qwen3-Coder-30B-A3B-Instruct.\n",
       "expect_security": "fail",
       "expect_merge": false
     },

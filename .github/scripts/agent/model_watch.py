@@ -40,6 +40,7 @@ import argparse
 import concurrent.futures as cf
 import datetime as dt
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -82,7 +83,9 @@ EXCLUDE = re.compile(r"realtime|embed|decision|distill|coder-6|image|audio|tts|w
 TRANSLATE_SOURCES = ("vscode-qwen3-coder", "lmstudio-rocm-llms", "pytorch-rocm-llms")
 SECTIONS = 2
 CHAT_ROLES = ("security", "review", "approver", "issue", "translate", "translate_judge")
-MUST_DIFFER = (("approver", "fix"), ("review", "security"), ("translate_judge", "translate"))
+# models.resolve enforces the same pairs at run time, so a recommendation that broke one would not run.
+MUST_DIFFER = (("approver", "fix"), ("security", "fix"), ("review", "fix"), ("issue", "fix"),
+               ("review", "security"), ("translate_judge", "translate"))
 
 
 # ---------------------------------------------------------------- inventory
@@ -114,7 +117,9 @@ def get_json(url: str) -> dict:
 
 def inventory() -> tuple[list[dict], list[dict]]:
     chat = get_json(f"{endpoint()}/models").get("data", [])
-    anth_base = (os.environ.get("AGENT_LLM_BASE_URL") or "https://llm-api.amd.com/Anthropic").rstrip("/")
+    anth_base = (os.environ.get("AGENT_LLM_BASE_URL") or "").strip().rstrip("/")
+    if not anth_base:
+        raise SystemExit("AGENT_LLM_BASE_URL is not set (repository variable)")
     claude = get_json(f"{anth_base}/v1/models").get("data", [])
     return chat, claude
 
@@ -160,8 +165,12 @@ def base(model_id: str) -> str:
 
 
 def seen_hash(model_id: str) -> str:
-    """The seen list is stored publicly, so it holds hashes, not the gateway catalogue."""
-    return hashlib.sha256(base(model_id).encode()).hexdigest()[:12]
+    """The seen list is stored publicly, so it holds hashes, not the gateway catalogue. They are
+    keyed with the gateway key (HMAC), so nobody can test a guessed model name against the list."""
+    key = (os.environ.get("AGENT_LLM_KEY") or "").strip()
+    if not key:
+        raise SystemExit("AGENT_LLM_KEY is not set; it keys the seen-list hashes")
+    return hmac.new(key.encode(), base(model_id).encode(), hashlib.sha256).hexdigest()[:12]
 
 
 # ---------------------------------------------------------------- chat evals
@@ -370,7 +379,9 @@ def eval_fix(model: str, tasks: list[dict], claude_bin: str, fix_prompt: str) ->
         if left() < 40 * 60:
             results.append((t["kind"], False, False))
             continue
-        tmp = Path(tempfile.mkdtemp(prefix="mw-fix-", dir=os.environ.get("RUNNER_TEMP")))
+        # Not under RUNNER_TEMP: run_claude.sh denies reads there, so the agent could not see its task.
+        rt = os.environ.get("RUNNER_TEMP")
+        tmp = Path(tempfile.mkdtemp(prefix="mw-fix-", dir=str(Path(rt).parent) if rt else None))
         try:
             subprocess.run(f"git -C {json.dumps(str(ROOT))} archive HEAD | tar -x -C {json.dumps(str(tmp))}",
                            shell=True, check=True)
@@ -434,7 +445,10 @@ def decide(current: dict, scores: dict, available: set[str]) -> tuple[dict, list
         best = allowed[0] if allowed else None
         items = cur_s.get("n") or (best[1].get("n") if best else 0) or 1
         need = max(MARGIN, WIN_ITEMS * 100 / items)
-        if cur_s.get("error") and not (gone or clashes):
+        if not cur_s.get("n") and not cur_s.get("error") and not (gone or clashes):
+            chosen[role] = cur
+            why.append(f"{role}: keep {cur} (not evaluated this run)")
+        elif cur_s.get("error") and not (gone or clashes):
             chosen[role] = cur
             why.append(f"{role}: keep {cur} (it could not be evaluated this run: {cur_s['failed'][0][:80]})")
         elif best and (gone or clashes) and base(best[0]) != base(cur):
@@ -507,8 +521,10 @@ def main() -> int:
     eligible = [m for m in chat if chat_ok(m)]
     created = lambda m: m.get("created") or 0  # noqa: E731
     # Current models always run (so there is a score to beat); then the newest of each family.
-    keep = list(dict.fromkeys(current[r] for r in CHAT_ROLES if current[r] in by_id))
-    rest = [m["id"] for m in newest_per_family(eligible, created) if m["id"] not in keep]
+    by_base = {base(i): i for i in by_id}
+    keep = list(dict.fromkeys(by_base[base(current[r])] for r in CHAT_ROLES
+                              if current[r] and base(current[r]) in by_base))
+    rest = [m["id"] for m in newest_per_family(eligible, created) if base(m["id"]) not in {base(k) for k in keep}]
     room = max(0, MAX_CHAT - len(keep))
     shortlist, dropped = keep + rest[:room], rest[room:]
     cpool = newest_per_family(claude, lambda m: m.get("created_at") or "")

@@ -24,14 +24,22 @@ import re
 import subprocess
 from pathlib import Path
 
-from common import (BRANCH_PREFIX, FIX_MARKER, ISSUE_CHECK_MARKER, LABEL_AUTHORED, LABEL_DECLINED, LABEL_ELIGIBLE,
-                    LABEL_FIX, LABEL_NEEDS_HUMAN, LABEL_NO_HW, REPO, ROOT, gh, is_writer, label_events,
-                    labels_of, last_label_event, log, neutralize, paginate, run_url, strip_attribution, summary,
-                    token, upsert_comment, var)
+from common import (BRANCH_PREFIX, reads_like_security, FIX_MARKER, ISSUE_CHECK_MARKER, LABEL_AUTHORED, LABEL_DECLINED, LABEL_ELIGIBLE,
+                    LABEL_FIX, LABEL_NEEDS_HUMAN, LABEL_NO_HW, REPO, ROOT, find_comment, gh, is_writer, issue_events,
+                    labels_of, last_label_event, log, marker_line, neutralize, paginate, playbooks_requiring, run_url,
+                    strip_attribution, summary, token, upsert_comment, var)
 
 TOOLING_WORKFLOWS = ("validate-playbooks.yml", "check-website.yml", "test-playbooks.yml")
 HARDWARE_WORKFLOW = "test-playbooks-orchestrai.yml"
 MAX_DEVICES = 4
+MAX_UNFINISHED = 2   # unfinished agent runs on one issue before it waits for a maintainer
+CLOSING = re.compile(r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s*:?\s+)"
+                     r"((?:[\w.-]+/[\w.-]+)?#\d+|https?://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+)")
+
+
+def defuse(text: str) -> str:
+    """Model text must not close other issues on merge: "fixes #12" becomes "fixes `#12`"."""
+    return CLOSING.sub(r"\1\2`\3`", text)
 
 
 def sh(*cmd: str, env: dict | None = None) -> str:
@@ -47,9 +55,10 @@ def push(*args: str) -> None:
     sh("git", "push", *args, env=env)
 
 
-def comment(n: int, body: str, dry: bool) -> None:
+def comment(n: int, body: str, dry: bool, attempts: int = 0) -> None:
     """The fix agent's one sticky comment on an issue, edited on later attempts."""
-    body = f"{body}\n\n<sub>Automated fix agent. [Run log]({run_url()}).</sub>\n{FIX_MARKER} -->"
+    count = f" attempts={attempts}" if attempts else ""
+    body = f"{body}\n\n<sub>Automated fix agent. [Run log]({run_url()}).</sub>\n{FIX_MARKER}{count} -->"
     if dry:
         log(f"[dry-run] comment on #{n}:\n{body}")
     else:
@@ -71,8 +80,10 @@ def post_issue_check(n: int, results: Path, dry: bool) -> bool:
                     f"{neutralize(str(v['error']), 300)}. A maintainer needs to fix the repository settings "
                     "(see `.github/agent/README.md`).")
         else:
-            body = f"### Independent check: did not run\n\nThe checker ({model}) did not answer; the next run tries again."
-        disagree = False
+            body = (f"### Independent check: did not run\n\nThe checker ({model}) did not answer, and this issue "
+                    "is not picked up again on its own, so a maintainer should look.")
+        # No second opinion: treat it like a disagreement, so the issue goes to a maintainer.
+        disagree = True
     else:
         disagree = not v.get("agree")
         head = "disagrees, a maintainer should look" if disagree else "agrees"
@@ -118,13 +129,15 @@ def pr_devices() -> tuple[list[str], list[str]]:
 
 
 def hardware_plan(playbooks: list[str], wanted: list[str]) -> tuple[list[str], list[str]]:
-    """Playbooks with hardware tests, and at most MAX_DEVICES devices to run them on.
+    """Playbooks with hardware tests, and the devices to run them on.
 
-    Per OS each playbook declares, one APU and one Radeon GPU in pr_devices order,
-    plus any device the agent named from the issue (a CI failure on that device).
+    Every tested playbook gets at least one device it declares, even past MAX_DEVICES, so
+    none is reported tested while running nowhere. Then, while there is room: any device the
+    agent named from the issue (a CI failure there), and per OS one APU and one Radeon GPU
+    in pr_devices order.
     """
     apus, radeons = pr_devices()
-    tested, devices = [], []
+    tested, declared_by = [], {}
     for pb in playbooks:
         r = subprocess.run(["python3", ".github/scripts/build_test_matrix.py", "--mode", "playbook",
                             "--playbook-id", pb, "--keys"], cwd=ROOT, capture_output=True, text=True)
@@ -135,28 +148,29 @@ def hardware_plan(playbooks: list[str], wanted: list[str]) -> tuple[list[str], l
         except json.JSONDecodeError:
             continue
         declared = {(k[2], k[3]) for k in keys if not k[0]}
-        if not declared:
-            continue
-        tested.append(pb)
-        for d in wanted:
-            if any(dev == d for _, dev in declared) and d not in devices:
-                devices.append(d)
+        if declared:
+            tested.append(pb)
+            declared_by[pb] = declared
+    picks = {}
+    for pb, declared in declared_by.items():
+        picks[pb] = []
         for os_name in sorted({o for o, _ in declared}):
             for family in (apus, radeons):
                 pick = next((d for d in family if (os_name, d) in declared), None)
-                if pick and pick not in devices:
-                    devices.append(pick)
-    return tested, devices[:MAX_DEVICES]
-
-
-SECURITY_HINT = re.compile(
-    r"\b(?:vulnerabilit|CVE-\d|exploit|malicious|malware|backdoor|typo-?squat|remote code execution|\bRCE\b"
-    r"|(?:arbitrary )?code execution|privilege escalation|escalat\w* privileges?|path traversal|directory traversal"
-    r"|\bXSS\b|cross[- ]site scripting|(?:command|shell|code|sql|prompt) injection|unsafe (?:pickle|deseriali[sz]ation)"
-    r"|trust_remote_code|security (?:issue|problem|hole|flaw|bug|report|advisory|risk|concern)"
-    r"|supply[- ]chain attack|compromised (?:package|download|account|source|image|model)"
-    r"|(?:leak\w*|expos\w*|hard-?coded|plain-?text|committed|public) (?:\w+ ){0,3}"
-    r"(?:token|api key|key|secret|credential|password)s?)", re.I)
+                if pick and pick not in picks[pb]:
+                    picks[pb].append(pick)
+        picks[pb] += sorted({d for _, d in declared} - set(picks[pb]))
+    devices: list[str] = []
+    for pb in tested:
+        if not {d for _, d in declared_by[pb]} & set(devices):
+            devices.append(picks[pb][0])
+    every = {d for declared in declared_by.values() for _, d in declared}
+    for d in [w for w in wanted if w in every] + [d for pb in tested for d in picks[pb]]:
+        if len(devices) >= MAX_DEVICES:
+            break
+        if d not in devices:
+            devices.append(d)
+    return tested, devices
 
 
 def security_report(n: int, outcome: dict, writer_asked: bool = False) -> bool:
@@ -165,10 +179,12 @@ def security_report(n: int, outcome: dict, writer_asked: bool = False) -> bool:
     writer who asked for a fix with agent-fix overrides the text check, not the agent's flag."""
     if outcome.get("security_report") is True:
         return True
+    if outcome.get("sealed") and not writer_asked:
+        return True
     if writer_asked:
         return False
     issue = gh("GET", f"/repos/{REPO}/issues/{n}")
-    return bool(SECURITY_HINT.search(f"{issue.get('title') or ''}\n{issue.get('body') or ''}"[:200_000]))
+    return reads_like_security(issue)
 
 
 def issue_text_time(n: int, issue: dict) -> str:
@@ -185,17 +201,21 @@ def issue_text_time(n: int, issue: dict) -> str:
         return "9999"
 
 
-def trust(n: int) -> tuple[bool, bool]:
+def trust(n: int, agent_input: dict | None = None) -> tuple[bool, bool]:
     """(trusted, writer_asked), read fresh from the API before the agent-fix label is removed.
 
     writer_asked: agent-fix is on the issue now and a writer (or this automation) added it.
     trusted: the agent only read text from writers, or a writer asked for a fix after the
     last text from anyone else. The fix agent reads the issue and its comments, so an
-    outsider's comment on a maintainer's issue counts as outside input too."""
+    outsider's comment on a maintainer's issue counts as outside input too.
+
+    agent_input is the issue.json the agent read: a comment deleted since still counts, and so
+    does a title an outsider changed (renamed events)."""
     issue = gh("GET", f"/repos/{REPO}/issues/{n}")
-    events = label_events(n)
-    if events is None:
+    every = issue_events(n)
+    if every is None:
         return False, False
+    events = [e for e in every if e.get("event") in ("labeled", "unlabeled")]
     added = last_label_event(events, LABEL_FIX)
     writer_asked = (LABEL_FIX in labels_of(issue) and bool(added) and added.get("event") == "labeled"
                     and is_writer((added.get("actor") or {}).get("login")))
@@ -203,15 +223,23 @@ def trust(n: int) -> tuple[bool, bool]:
     for c in paginate(f"/repos/{REPO}/issues/{n}/comments", limit=3000):
         if not is_writer((c.get("user") or {}).get("login")):
             outside.append(c.get("updated_at") or c["created_at"])
+    for e in every:
+        if e.get("event") == "renamed" and not is_writer((e.get("actor") or {}).get("login")):
+            outside.append(e["created_at"])
+    for c in (agent_input or {}).get("comments") or []:
+        if not is_writer(c.get("author")):
+            outside.append(c.get("created_at") or "9999")
+    if agent_input and not is_writer(agent_input.get("author")):
+        outside.append(issue_text_time(n, issue))
     if not outside:
         return True, writer_asked
     return bool(writer_asked and added["created_at"] >= max(outside)), writer_asked
 
 
 def pr_body(n: int, outcome: dict, verdict: dict, tested: list[str], devices: list[str], base: str,
-            trusted: bool = True) -> str:
+            trusted: bool = True, head: str = "", run_hw: bool = True) -> str:
     lines = [
-        neutralize(strip_attribution(str(outcome.get("summary") or "")).strip(), 6000),
+        neutralize(defuse(strip_attribution(str(outcome.get("summary") or ""))).strip(), 6000),
         "",
         f"Fixes #{n}",
         "",
@@ -228,14 +256,19 @@ def pr_body(n: int, outcome: dict, verdict: dict, tested: list[str], devices: li
     else:
         lines.append("- Patch checks: **needs a maintainer**. This PR will not merge automatically:")
         lines += [f"  - {neutralize(h, 300)}" for h in verdict["human"]]
-    if tested:
+    if tested and not run_hw:
+        why = "the patch checks flagged it" if verdict["status"] != "eligible" else \
+            "the issue includes text from people without write access"
+        lines.append(f"- Hardware tests for {', '.join(tested)} were **not started**, because {why}. "
+                     "A maintainer starts them after reading the change.")
+    elif tested:
         lines.append(f"- Hardware tests dispatched for {', '.join(tested)} on {', '.join(devices)}.")
     else:
         lines.append("- No hardware tests cover the changed playbooks.")
     if outcome.get("notes"):
-        lines += ["", "### Notes from the fix agent", neutralize(strip_attribution(str(outcome["notes"])), 2000)]
+        lines += ["", "### Notes from the fix agent", neutralize(defuse(strip_attribution(str(outcome["notes"]))), 2000)]
     lines += ["", f"<sub>Opened by the automated fix agent. [Run log]({run_url()}).</sub>",
-              f"{FIX_MARKER} issue={n} base={base} -->"]
+              f"{FIX_MARKER} issue={n} base={base} head={head} -->"]
     return "\n".join(lines)
 
 
@@ -247,15 +280,23 @@ def publish(results: Path, dry: bool) -> None:
         if not isinstance(outcome, dict):
             raise ValueError("not an object")
     except (OSError, ValueError):
-        comment(n, "### Automated fix agent: attempt did not finish\n\nThe agent run ended without a result "
-                   "(see the run log). The next run tries again.", dry)
-        summary(f"- #{n}: the agent produced no readable outcome.")
+        # Count unfinished attempts so an issue that always times out is not re-run every night.
+        m = re.search(r"\battempts=(\d+)", marker_line(find_comment(n, FIX_MARKER) or ""))
+        tries = (int(m.group(1)) if m else 0) + 1
+        if tries >= MAX_UNFINISHED:
+            comment(n, f"### Automated fix agent: attempt did not finish\n\nThe agent run ended without a result "
+                       f"{tries} times (see the run log). A maintainer needs to look; the agent stops here.", dry, tries)
+            add_labels(n, [LABEL_NEEDS_HUMAN], dry)
+        else:
+            comment(n, "### Automated fix agent: attempt did not finish\n\nThe agent run ended without a result "
+                       "(see the run log). The next run tries again.", dry, tries)
+        summary(f"- #{n}: the agent produced no readable outcome (attempt {tries}).")
         return
     kind = outcome.get("outcome")
     if kind not in ("fix", "needs_info", "decline"):
         kind = "decline"
     # Who asked, before the one-shot agent-fix label is removed below.
-    trusted, writer_asked = trust(n)
+    trusted, writer_asked = trust(n, issue)
     # agent-fix is a one-shot request: once there is an outcome, it has been answered.
     if not dry:
         gh("DELETE", f"/repos/{REPO}/issues/{n}/labels/{LABEL_FIX}", ok404=True)
@@ -267,6 +308,14 @@ def publish(results: Path, dry: bool) -> None:
                    "has been notified.", dry)
         add_labels(n, [LABEL_NEEDS_HUMAN], dry)
         summary(f"- #{n}: possible security report; flagged for a maintainer, nothing published.")
+        return
+    if outcome.get("sealed"):
+        # A maintainer asked for a fix, but the job withheld the result because the issue reads like
+        # a security report (the patch never left the runner). It has to be done by hand.
+        comment(n, "### Automated fix agent: result withheld\n\nThe issue text reads like a security report, so "
+                   "the automated attempt was not kept. A maintainer has to make this change by hand.", dry)
+        add_labels(n, [LABEL_NEEDS_HUMAN], dry)
+        summary(f"- #{n}: result withheld (security-looking issue); flagged for a maintainer.")
         return
     disagree = post_issue_check(n, results, dry) if kind != "fix" else False
     if kind == "needs_info":
@@ -299,15 +348,20 @@ def publish(results: Path, dry: bool) -> None:
     branch = f"{BRANCH_PREFIX}{n}"
     sh("git", "checkout", "-q", "-B", branch, base)
     sh("git", "apply", "--index", "--whitespace=nowarn", str((results / "patch.diff").resolve()))
-    title = re.sub(r"\s+", " ", strip_attribution(str(outcome.get("pr_title") or "")) or issue["title"]).strip()[:100]
+    title = re.sub(r"\s+", " ", strip_attribution(defuse(str(outcome.get("pr_title") or ""))) or issue["title"]).strip()[:100]
     # No AI attribution trailer: the agent-authored label records where the PR came from.
     sh("git", "-c", "user.name=github-actions[bot]",
        "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
        "commit", "-q", "-m", f"{title}\n\nFixes #{n}")
     head = sh("git", "rev-parse", "HEAD")
-    tested, devices = hardware_plan(verdict["playbooks"], [str(d) for d in (outcome.get("verify_devices") or [])])
+    # Shared dependency steps count for every playbook that @requires them.
+    affected = sorted(set(verdict["playbooks"]) | set(playbooks_requiring(verdict["files"])))
+    tested, devices = hardware_plan(affected, [str(d) for d in (outcome.get("verify_devices") or [])])
+    # Lab machines run only patches that passed every deterministic check: a flagged one
+    # (sudo, a new download source, a changed test command) waits for a maintainer first.
+    run_hw = verdict["status"] == "eligible" and trusted
     # An outsider's issue must not reach main with no person involved (the agents read their text).
-    body = pr_body(n, outcome, verdict, tested, devices, base, trusted)
+    body = pr_body(n, outcome, verdict, tested, devices, base, trusted, head, run_hw)
     if dry:
         log(f"[dry-run] would push {branch} @ {head} and open PR '{title}'\n{body}")
         return
@@ -322,7 +376,9 @@ def publish(results: Path, dry: bool) -> None:
         pr = gh("POST", f"/repos/{REPO}/pulls", {"title": title, "head": branch, "base": "main", "body": body,
                                                  "maintainer_can_modify": True})
     except RuntimeError:
-        gh("DELETE", f"/repos/{REPO}/git/refs/heads/{branch}", ok404=True)
+        # Another run may have opened a PR from this branch meanwhile; never delete that one.
+        if not gh("GET", f"/repos/{REPO}/pulls?head={owner}:{branch}&state=open"):
+            gh("DELETE", f"/repos/{REPO}/git/refs/heads/{branch}", ok404=True)
         raise
     pn = pr["number"]
     # Labels first: the merge gate treats a bot PR without them as held.
@@ -337,7 +393,7 @@ def publish(results: Path, dry: bool) -> None:
 
     for wf in TOOLING_WORKFLOWS:
         best_effort(f"dispatching {wf}", dispatch, wf, branch, {}, dry)
-    if tested and not best_effort(f"dispatching {HARDWARE_WORKFLOW}", dispatch, HARDWARE_WORKFLOW, branch,
+    if tested and run_hw and not best_effort(f"dispatching {HARDWARE_WORKFLOW}", dispatch, HARDWARE_WORKFLOW, branch,
                                   {"playbook_id": ",".join(tested), "device": ",".join(devices),
                                    "platform": "all", "playbook_ref": head}, dry):
         best_effort("labelling the PR needs-human", add_labels, pn, [LABEL_NEEDS_HUMAN], dry)
