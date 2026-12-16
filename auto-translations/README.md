@@ -166,23 +166,24 @@ supplied via a handful of `LLM_*` settings, it can run against any compatible AP
 (self-hosted or private) - so the model text stays on infrastructure you control.
 
 > [!NOTE]
-> **Environment variables vs. GitHub secrets - they're the same values, in two
+> **Environment variables vs. GitHub settings - they're the same values, in two
 > places.** The script itself only ever reads **environment variables**
-> (`os.environ["LLM_MODEL"]`, etc.); it knows nothing about GitHub. GitHub
-> Actions **secrets** are just *where those values are stored* for CI: the
+> (`os.environ["LLM_MODEL"]`, etc.); it knows nothing about GitHub. For CI, the
 > [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml)
-> workflow copies each secret into the job's environment (`LLM_MODEL: ${{ secrets.LLM_MODEL }}`),
-> so the script sees them as plain env vars. So you **set them once as repository
-> secrets** for CI; when running locally you just export the same `LLM_*` env
-> vars in your shell. The table below lists that shared set of names.
+> workflow copies each one into the job's environment: the auth headers from a
+> repository **secret** (`LLM_EXTRA_HEADERS: ${{ secrets.LLM_EXTRA_HEADERS }}`) and
+> everything else from repository **variables** (`LLM_MODEL: ${{ vars.LLM_MODEL }}`),
+> so the model and endpoint are visible in logs. When running locally you just
+> export the same `LLM_*` env vars in your shell. The table below lists that
+> shared set of names.
 
-| What | Env var (set as a GitHub secret for CI) | Notes |
+| What | Env var (GitHub variable or secret for CI) | Notes |
 |------|---------------------|-------|
 | **Translator model** | `LLM_MODEL` | A capable large language model. |
-| **Judge / scorer model** | `LLM_JUDGE_MODEL` | A separate, independent model (ideally stronger) used only to score quality, to reduce self-evaluation bias. |
+| **Judge / scorer model** | `LLM_JUDGE_MODEL` | A separate, independent model, ideally from a different model family, used only to score quality, to reduce self-evaluation bias. |
 | **API format** | `LLM_PROVIDER` | `anthropic` (Messages API, `POST <base>/v1/messages`) or `openai` (`/chat/completions`). |
 | **Endpoint (base URL)** | `LLM_BASE_URL` | The LLM API to call. |
-| **Auth** | `LLM_EXTRA_HEADERS` | A JSON map of extra request headers (e.g. an API-management subscription key), as your endpoint requires. |
+| **Auth** | `LLM_EXTRA_HEADERS` | A JSON map of extra request headers (e.g. an API-management subscription key), as your endpoint requires. The only one that is a secret. |
 | **Sampling** | (in code) | `temperature=0`; retries bump temperature only to fix placeholder/quality issues. |
 
 The client is provider-agnostic - nothing about the endpoint, models, or auth is
@@ -259,20 +260,24 @@ translated only by manually running the workflow.
    (the workflow's `actions/setup-python` step pins `3.13`).
 
 ### What the repository maintainers need to do (GitHub admin)
-1. **Add the `LLM_*` values as GitHub Actions secrets:**
-   **Settings → Secrets and variables → Actions → *New repository secret*.**
-   These exact names are read in the workflow's `env:` block
-   (the `LLM_*: ${{ secrets.LLM_* }}` lines, ~lines 54-60 of
-   [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml)).
-   Set each of these five:
+1. **Add the `LLM_*` values in GitHub Actions settings:**
+   **Settings → Secrets and variables → Actions.** The four non-sensitive ones
+   are **variables** (*Variables* tab → *New repository variable*); only the
+   auth headers are a **secret** (*Secrets* tab). These exact names are read in
+   the `env:` block of the `translate` job in
+   [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml):
 
-   | Secret name | What to put in it | Example |
-   |-------------|-------------------|---------|
-   | `LLM_PROVIDER` | API format of your endpoint: `anthropic` (Messages API) or `openai` (chat/completions). | `anthropic` |
-   | `LLM_BASE_URL` | Base URL of the LLM API to call (no trailing `/v1/...`; the script appends the path). | `https://your-llm-gateway.example.com/Anthropic` |
-   | `LLM_MODEL` | The translator model name your endpoint exposes. | `Claude-Sonnet-5` |
-   | `LLM_JUDGE_MODEL` | An independent (ideally stronger) model used only to score quality. | `Claude-Opus-4.8` |
-   | `LLM_EXTRA_HEADERS` | JSON object of request headers used to authenticate, e.g. an API-management subscription key. | `{"Ocp-Apim-Subscription-Key":"<your-key>"}` |
+   | Name | Kind | What to put in it | Example |
+   |------|------|-------------------|---------|
+   | `LLM_PROVIDER` | variable | API format of your endpoint: `anthropic` (Messages API) or `openai` (chat/completions). | `openai` |
+   | `LLM_BASE_URL` | variable | Base URL of the LLM API to call (no trailing `/chat/completions` or `/messages`; the script appends the path). | `https://your-llm-gateway.example.com/v1` |
+   | `LLM_MODEL` | variable | The translator model name exactly as your endpoint lists it. | `Claude-Fable-5-2` |
+   | `LLM_JUDGE_MODEL` | variable | An independent model, ideally from another family, used only to score quality. | `GPT-6.2-Astra` |
+   | `LLM_EXTRA_HEADERS` | **secret** | JSON object of request headers used to authenticate, e.g. an API-management subscription key. | `{"Ocp-Apim-Subscription-Key":"<your-key>"}` |
+
+   With one endpoint for both models, `LLM_PROVIDER` must be a format that
+   endpoint serves for both: an OpenAI-compatible endpoint serving Claude and GPT
+   models takes `openai`.
 
    Get the actual endpoint URL, model names, and auth header from whoever
    operates the LLM API you're pointing at.
