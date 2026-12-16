@@ -161,6 +161,7 @@ vLLM 使用 Ray 来编排集群，并使用 RCCL 处理跨节点的 GPU 到 GPU 
 默认情况下，Ray 会监控每个节点上的主机内存，并在内存使用率超过 95% 时终止占用最大的进程。在你的 Ryzen™ AI Halo 上，GPU 和主机共享同一个内存池，因此加载模型可能会触发 `ray.exceptions.OutOfMemoryError` 并终止工作进程。
 
 为防止出现这种情况，我们将在启动和加入集群之前，在每台机器上导出 `RAY_memory_monitor_refresh_ms=0`。
+
 ### 步骤 1：启动 Ray 头节点（机器 1）
 
 在机器 1 上，启动 Ray 头节点以初始化集群：

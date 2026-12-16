@@ -182,6 +182,7 @@ kernel-env\Scripts\activate
 > 将其设置为 RemoteSigned 或 Unrestricted），然后才能运行某些 Powershell 命令。
 
 <!-- @os:end -->
+
 ### 安装基础依赖
 <!-- @os:linux -->
 <!-- @device:halo_box -->
@@ -808,6 +809,7 @@ $code | python -
 <!-- @os:end -->
 
 ---
+
 #### 方法 B:  C++ 扩展
 
 第二种方法需要更多手动操作：将内核和 Python 绑定写入单个 `.cu` 文件，使用 PyTorch 的构建系统将其编译为原生模块，然后导入 Python。
@@ -1310,6 +1312,7 @@ $code | python -
 <!-- @os:end -->
 
 ---
+
 #### 方法 B:C++ 扩展
 
 第二种方法需要更多手动操作:将内核和 Python 绑定写入单个 `.cu` 文件,使用 PyTorch 的构建系统将其编译为原生模块,然后导入到 Python 中。

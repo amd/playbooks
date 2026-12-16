@@ -224,6 +224,7 @@ curl http://localhost:8001/health
 - **尝试不同的模型** — 使用 `vllm-launch --model <model>` 体验不同的 LLM 并比较性能（参见[选择和配置模型](#choosing-and-configuring-a-model)）。
 - **构建应用** — 使用与 OpenAI 兼容的 API 将 vLLM 集成到 Python 应用、聊天机器人或自动化工作流中。
 - **微调并提供服务** — 使用 LoRA 或 QLoRA 微调模型，然后使用 vLLM 进行部署，以实现经过优化的推理。
+
 ## 更多资源
 
 - **[vLLM 官方文档](https://docs.vllm.ai/)** — 全面的指南和 API 参考

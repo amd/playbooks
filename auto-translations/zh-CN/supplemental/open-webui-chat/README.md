@@ -660,6 +660,7 @@ echo "OK: podman compose can parse compose.yml"
 <!-- @os:end -->
 
 > **提示**：Open WebUI 还在其 [GitHub](https://github.com/open-webui/open-webui) 上提供了其他安装选项。
+
 ## 启动 Open WebUI 服务器
 
 <!-- @os:windows -->
@@ -936,6 +937,7 @@ Stable Diffusion 模型不支持文本生成,它们只能通过 Images API 生�
    </p>
 
 5. 保存
+
 #### 步骤 2：为模型启用图像生成
 此步骤确保你为模型启用图像生成这项功能。
 1. 前往 **Admin Settings → Models** (http://localhost:8080/admin/settings/models) 并选择你的模型

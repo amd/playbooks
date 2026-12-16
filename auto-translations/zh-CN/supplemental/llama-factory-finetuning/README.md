@@ -257,6 +257,7 @@ if (Get-Command llamafactory-cli -ErrorAction SilentlyContinue) {
 LLaMA Factory 支持 Alpaca 格式和 ShareGPT 格式的微调数据集。所有可用的数据集均已在 [dataset_info.json](https://github.com/hiyouga/LlamaFactory/blob/main/data/dataset_info.json) 中定义。如果你使用的是自定义数据集，请务必在 `dataset_info.json` 中添加数据集描述，并在训练前指定数据集名称。详细信息请参阅[此处](https://llamafactory.readthedocs.io/en/latest/getting_started/data_preparation.html)的文档。
 
 在本操作手册中，我们将以 identity 和 alpaca_en_demo 数据集为例，并在下一步中配置数据集信息。
+
 ### 微调参数配置
 
 LLaMA Factory 支持多种微调方案。
@@ -593,6 +594,7 @@ if not model_files:
 print("PASS: Exported merged model output looks correct")
 ```
 <!-- @test:end -->
+
 ## 使用 LLaMA Factory GUI
 
 `LLaMA-Factory` 还支持在浏览器中通过 Web UI 对 LLM 进行零代码微调。

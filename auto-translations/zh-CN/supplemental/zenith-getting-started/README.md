@@ -103,6 +103,7 @@ Lemonade 是一款针对 AMD 本地推理优化的本地 LLM 服务器。
 点击快捷方式或通过 Windows 开始菜单打开 **Lemonade**，然后打开位于 `http://localhost:13305` 的 Web GUI，确认它正在运行。
 
 <!-- @require:lemonade-ready -->
+
 ### 步骤 2 — 下载模型
 
 **镜像中未预装任何模型** — 打开 Lemonade 选择你的模型并下载。
@@ -235,6 +236,7 @@ Lemonade 不会在登录时自动启动 — 请从“开始”菜单打开它。
 lemonade status
 ```
 <!-- @test:end -->
+
 ### 模型名称被拒绝
 
 模型名称必须与 Lemonade 报告的名称完全一致。重新运行 `/api/v1/models` 命令，并原样复制其中的值。
