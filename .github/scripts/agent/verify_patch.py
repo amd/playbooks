@@ -62,13 +62,14 @@ RISKY = [
     (r"\beval\s+[\"'$(]", "evaluates a dynamic string"),
     (r"<\(\s*(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b", "runs a download through process substitution"),
     (r"\b(ba|z|da)?sh\s+-c\s+[\"']?\$\(\s*(curl|wget)\b", "runs a downloaded script"),
-    (r"\b(curl|wget)\b[^\n]*\s(-o|-O|--output)\s*\S+[^\n]*(&&|;)\s*(sudo\s+)?(ba|z|da)?sh\s", "downloads a script, then runs it"),
+    (r"\b(curl|wget)\b(?=([^\n]*?\s(?:-o|-O|--output)\s*\S))\2[^\n]*(&&|;)\s*(sudo\s+)?(ba|z|da)?sh\s",
+     "downloads a script, then runs it"),
     (r"\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(python3?|perl|ruby|node)\b", "pipes a download into an interpreter"),
     (r"scriptblock\]::Create|\b(irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n]*\|\s*(iex|&)", "PowerShell runs downloaded code"),
     (r"\b(exec|eval)\s*\([^\n]*(urlopen|requests\.get|urllib)", "Python runs downloaded code"),
     (r"\b(pip[\d.]*|uv\s+pip)\s+install\b[^\n]*(--index-url|--extra-index-url|-i\s|--trusted-host)", "installs from another package index"),
     # Anything piped into a shell, whatever produced it: "| /bin/bash", "| tee f | sh", "| sudo -E bash".
-    (r"\|\s*(?:\S*/)?(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+(?:\S+=\S*\s+)*)?(?:ba|z|da|k)?sh\b", "pipes into a shell"),
+    (r"\|\s*(?:\S*/)?(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+(?:\S[^\s=]*=\S*\s+)*)?(?:ba|z|da|k)?sh\b", "pipes into a shell"),
     (r"\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s[-/](?:e|ec|en|enc|enco|encodedcommand)\b", "runs an encoded PowerShell command"),
     (r"\bxxd\s+(?:-\w+\s+)*-r", "decodes hex"),
     (r"\bcertutil(?:\.exe)?\b[^\n]*-urlcache|\bbitsadmin(?:\.exe)?\b[^\n]*/transfer|\bStart-BitsTransfer\b",
@@ -80,8 +81,12 @@ PERF = re.compile(r"\b\d+(?:\.\d+)?\s*(?:tok(?:en)?s?/s|tokens per second|it/s|f
 URL = re.compile(r"https?://(?:([^/\s@?#]*)@)?([^\s/:?#'\"<>()\[\]{}|\\`,;]+)", re.I)
 DOWNLOADER = re.compile(r"\b(?:curl|wget|aria2c|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|certutil|bitsadmin"
                         r"|Start-BitsTransfer|git\s+clone)\b", re.I)
-BARE_HOST = re.compile(r"(?<![\w@/.:-])((?:[^\s/:'\"`<>()\[\]{}|;&,=]+\.)+[^\W\d_][^\s/:'\"`<>()\[\]{}|;&,=.]+)(?::\d+)?/")
-TEST_TAG = re.compile(r"<!--\s*@(test|device|os|require|setup|hidden|var|prereq)[^>]*-->")
+# Labels exclude "." so a host splits into labels one way only (no exponential backtracking).
+# A trailing dot ("evil.example./x") still names the same host.
+BARE_HOST = re.compile(r"(?<![\w@/.:-])((?:[^\s/:'\"`<>()\[\]{}|;&,=.]+\.)+[^\W\d_][^\s/:'\"`<>()\[\]{}|;&,=.]+\.?)(?::\d+)?/")
+# A tag may span lines, as the test harness reads it; its body stops at the next "<" so a run
+# of tag openings is scanned once (linear, not quadratic).
+TEST_TAG = re.compile(r"<!--\s*@(test|device|os|require|setup|hidden|var|prereq)[^<>]*-->")
 ANY_TAG = re.compile(r"<!--\s*@[\w-]")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 POSSESSIVE = re.compile(r"\bAMD['’]s\b")
@@ -124,7 +129,7 @@ IMAGE_CMD = re.compile(rf"\b(?:docker|podman|nerdctl)\s+(?:(?:container|image)\s
                        re.I)
 # Compose/Kubernetes "image:" (any case) and a Dockerfile FROM (upper case only, and not
 # Python's "from x import y").
-IMAGE_LINE = re.compile(r"^\s*(?:-\s*)?(?:(?i:image):|FROM\s+(?:--platform=\S+\s+)?)\s*[\"']?([^\s\"'#]+)(?!\s+import\b)",
+IMAGE_LINE = re.compile(r"^\s*(?:-\s*)?(?:(?i:image):\s*|FROM\s+(?:--platform=\S+\s+)?)[\"']?([^\s\"'#]+)(?!\s+import\b)",
                         re.M)
 IMAGE = re.compile(r"^[A-Za-z0-9][\w.-]*(?::\d+)?(?:/[\w.-]+)*(?::[\w.-]+|@sha256:[0-9a-f]+)?$")
 DOCKER_VALUE_FLAGS = {"-v", "--volume", "-p", "--publish", "-e", "--env", "--env-file", "--name", "--network", "--net",

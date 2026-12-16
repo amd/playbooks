@@ -33,7 +33,7 @@ TOOLING_WORKFLOWS = ("validate-playbooks.yml", "check-website.yml", "test-playbo
 HARDWARE_WORKFLOW = "test-playbooks-orchestrai.yml"
 MAX_DEVICES = 4
 MAX_UNFINISHED = 2   # unfinished agent runs on one issue before it waits for a maintainer
-CLOSING = re.compile(r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s*:?\s+)"
+CLOSING = re.compile(r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s*:\s+|\s+)"
                      r"((?:[\w.-]+/[\w.-]+)?#\d+|https?://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+)")
 
 

@@ -407,8 +407,9 @@ AI_NAMES = r"claude|anthropic|copilot|cursor|codex|openai|chatgpt|gpt-?\d|gemini
 # tags ("> ", "🤖 *", "<sub>"), so the usual footer forms are caught.
 _PREFIX = r"^(?:[^\w\n<]|<[a-z]+>){0,16}"
 GENERATED = re.compile(rf"{_PREFIX}generated (?:with|by|using) [^\w\n]{{0,3}}(?:{AI_NAMES})\b[^\n]*$", re.I)
-CO_AUTHOR = re.compile(rf"{_PREFIX}co-authored-by:[ \t]*(?P<name>[^<\n]{{0,200}}?)[ \t]*(?:<(?P<email>[^>\n]{{0,200}})>)?[ \t]*$",
-                       re.I)
+# The name starts and ends on a non-space, so every run of spaces has one owner (no backtracking).
+CO_AUTHOR = re.compile(rf"{_PREFIX}co-authored-by:[ \t]*(?:(?P<name>[^<\n \t](?:[^<\n]{{0,198}}[^<\n \t])?)[ \t]*)?"
+                       rf"(?:<(?P<email>[^>\n]{{0,200}})>[ \t]*)?$", re.I)
 # A co-author is a tool when its email is one the tools use, or its name can only be a tool.
 # Names that are also people's first names (Claude, Devin, Gemini, Jules) count only with no
 # email: "Co-authored-by: Devin Patel <devin.patel@amd.com>" is a person.
