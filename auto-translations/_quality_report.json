@@ -170,9 +170,9 @@
     },
     "zh-CN": {
       "files_scored": 89,
-      "mean": 93.3,
-      "min": 78,
-      "judge_model": "Claude-Opus-4.8"
+      "mean": 96.0,
+      "min": 86,
+      "judge_model": "GPT-6.2-Astra"
     },
     "zh-TW": {
       "files_scored": 80,
@@ -385,12 +385,6 @@
       "file": "playbooks/supplemental/unsloth-llms-finetuning/playbook.json",
       "score": 78,
       "issues": "Trademark ™ misplaced (belongs to LLMs term); inconsistent terminology 'тонке'/'точне налаштування'; slightly awkward phrasing."
-    },
-    {
-      "locale": "zh-CN",
-      "file": "playbooks/supplemental/unsloth-llms-finetuning/playbook.json",
-      "score": 78,
-      "issues": "Second line awkward phrasing; trademark symbol misplaced from original position after LLMs"
     },
     {
       "locale": "zh-TW",
@@ -703,18 +697,6 @@
       "file": "playbooks/supplemental/amd-sync/playbook.json",
       "score": 82,
       "issues": "Title mistranslates brand 'AMD Sync' as 'синхронізацією AMD'; otherwise accurate and fluent."
-    },
-    {
-      "locale": "zh-CN",
-      "file": "playbooks/supplemental/clustering-rpc-server/playbook.json",
-      "score": 82,
-      "issues": "Title omits 'with RPC' nuance; 'Clustering...with RPC' rendered awkwardly as '集群化 RPC'; otherwise accurate."
-    },
-    {
-      "locale": "zh-CN",
-      "file": "playbooks/supplemental/deepseek-v4-flash-ds4/playbook.json",
-      "score": 82,
-      "issues": "Title mistranslates 'Running...with ds4' as passive 'is running'; should be imperative/instructional."
     },
     {
       "locale": "zh-TW",

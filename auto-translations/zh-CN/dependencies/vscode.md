@@ -8,25 +8,25 @@ SPDX-License-Identifier: MIT
 
 <!-- @device:halo_box -->
 <!-- @os:windows -->
-VS Code 可以从 **AMD Ryzen™ AI Developer Center** 安装。进入 **Updates** 选项卡，如果尚未安装 VS Code，请进行安装。
+VS Code 可以通过 **AMD Ryzen™ AI Developer Center** 安装。前往 **Updates** 选项卡，如果尚未安装 VS Code，请进行安装。
 <!-- @os:end -->
 
 <!-- @os:linux -->
-VS Code 可以从 **AMD Ryzen™ AI Developer Center** 安装。进入 **Manage** 选项卡，如果尚未安装 VS Code，请进行安装。
+VS Code 可以通过 **AMD Ryzen™ AI Developer Center** 安装。前往 **Manage** 选项卡，如果尚未安装 VS Code，请进行安装。
 <!-- @os:end -->
 <!-- @device:end -->
 
 <!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 <!-- @os:windows -->
 
-1. 从以下地址下载 Windows 安装可执行文件：https://update.code.visualstudio.com/latest/win32-x64-user/stable。
+1. 从 https://update.code.visualstudio.com/latest/win32-x64-user/stable 下载 Windows 安装可执行文件。
 2. 运行下载的 `VSCodeUserSetup-x64-<version>.exe` 以安装 VS Code。
 
 <!-- @os:end -->
 
 <!-- @os:linux -->
 
-1. 从以下地址下载 Debian 安装包：https://update.code.visualstudio.com/latest/linux-deb-x64/stable。
+1. 从 https://update.code.visualstudio.com/latest/linux-deb-x64/stable 下载 Debian 安装包。
 2. 安装下载的 `code_<version>_amd64.deb` 软件包。
 
 <!-- @os:end -->

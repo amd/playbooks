@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
 
 ### Podman
 
-Podman 是面向 Linux 的容器化软件。
+Podman 是适用于 Linux 的容器化软件。
 
 
 **步骤 1**：安装核心 Podman 引擎和独立的 Compose V2 解析插件。
@@ -27,7 +27,7 @@ podman-compose --version
 ```bash
 sudo systemctl enable --now podman.socket
 ```
-**步骤 4**：运行一个临时测试容器，以验证引擎能否成功拉取并执行镜像。
+**步骤 4**：运行一个临时测试容器，以验证引擎能够成功拉取并执行镜像。
 
 ```bash
 sudo podman run --rm docker.io/library/hello-world
