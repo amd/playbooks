@@ -12,7 +12,7 @@ before any code is written.
 
 The review exists because a playbook is a supported artifact, not a blog post.
 Each published playbook runs in CI on real AMD hardware across Windows and Linux,
-gets translated into 29 locales, and is maintained as the underlying tools change.
+gets translated into other languages, and is maintained as the underlying tools change.
 AMD decides which topics carry that cost, and we would rather tell you no on an
 issue than on a pull request you already finished.
 
