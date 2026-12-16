@@ -62,14 +62,17 @@ RISKY = [
     (r"\beval\s+[\"'$(]", "evaluates a dynamic string"),
     (r"<\(\s*(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b", "runs a download through process substitution"),
     (r"\b(ba|z|da)?sh\s+-c\s+[\"']?\$\(\s*(curl|wget)\b", "runs a downloaded script"),
-    (r"\b(curl|wget)\b(?=([^\n]*?\s(?:-o|-O|--output)\s*\S))\2[^\n]*(&&|;)\s*(sudo\s+)?(ba|z|da)?sh\s",
+    # Only the first curl/wget on a line is tried, which keeps this linear: if a later one matches,
+    # so does the first, because its first output flag comes no later and the same "&& sh" follows.
+    (r"(?m)^(?:(?!\b(?:curl|wget)\b)[^\n])*\b(curl|wget)\b(?=([^\n]*?\s(?:-o|-O|--output)\s*\S))\2[^\n]*(&&|;)\s*"
+     r"(sudo\s+)?(ba|z|da)?sh\s",
      "downloads a script, then runs it"),
     (r"\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(python3?|perl|ruby|node)\b", "pipes a download into an interpreter"),
     (r"scriptblock\]::Create|\b(irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n]*\|\s*(iex|&)", "PowerShell runs downloaded code"),
     (r"\b(exec|eval)\s*\([^\n]*(urlopen|requests\.get|urllib)", "Python runs downloaded code"),
     (r"\b(pip[\d.]*|uv\s+pip)\s+install\b[^\n]*(--index-url|--extra-index-url|-i\s|--trusted-host)", "installs from another package index"),
     # Anything piped into a shell, whatever produced it: "| /bin/bash", "| tee f | sh", "| sudo -E bash".
-    (r"\|\s*(?:\S*/)?(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+(?:\S[^\s=]*=\S*\s+)*)?(?:ba|z|da|k)?sh\b", "pipes into a shell"),
+    (r"\|\s*(?:[^\s|]*/)?(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+(?:\S[^\s=]*=\S*\s+)*)?(?:ba|z|da|k)?sh\b", "pipes into a shell"),
     (r"\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s[-/](?:e|ec|en|enc|enco|encodedcommand)\b", "runs an encoded PowerShell command"),
     (r"\bxxd\s+(?:-\w+\s+)*-r", "decodes hex"),
     (r"\bcertutil(?:\.exe)?\b[^\n]*-urlcache|\bbitsadmin(?:\.exe)?\b[^\n]*/transfer|\bStart-BitsTransfer\b",
@@ -81,9 +84,16 @@ PERF = re.compile(r"\b\d+(?:\.\d+)?\s*(?:tok(?:en)?s?/s|tokens per second|it/s|f
 URL = re.compile(r"https?://(?:([^/\s@?#]*)@)?([^\s/:?#'\"<>()\[\]{}|\\`,;]+)", re.I)
 DOWNLOADER = re.compile(r"\b(?:curl|wget|aria2c|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|certutil|bitsadmin"
                         r"|Start-BitsTransfer|git\s+clone)\b", re.I)
-# Labels exclude "." so a host splits into labels one way only (no exponential backtracking).
-# A trailing dot ("evil.example./x") still names the same host.
-BARE_HOST = re.compile(r"(?<![\w@/.:-])((?:[^\s/:'\"`<>()\[\]{}|;&,=.]+\.)+[^\W\d_][^\s/:'\"`<>()\[\]{}|;&,=.]+\.?)(?::\d+)?/")
+# Bare hosts ("curl evil.example/x.sh"): a run of host characters followed by "/" or ":port/". In a
+# run, a host may start at its first character or after punctuation (a backslash, "%", "$", "^", "~":
+# a shell or URL escape can sit right before the real host), never after a letter, digit, "_", "@",
+# "-", "/", ":" or ".". Labels are not empty and the last one starts with a letter; a trailing dot
+# ("evil.example./x") still names the same host. bare_hosts() reads each run once (linear); a single
+# regex for this restarts inside the run and is quadratic.
+_HOST_RUN = re.compile(r"[^\s/:'\"`<>()\[\]{}|;&,=]+")
+_HOST_END = re.compile(r"(?::\d+)?/")
+_NO_HOST_AFTER = re.compile(r"[\w@/.:-]")
+_HOST_LETTER = re.compile(r"[^\W\d_]")
 # A tag may span lines, as the test harness reads it; its body stops at the next "<" so a run
 # of tag openings is scanned once (linear, not quadratic).
 TEST_TAG = re.compile(r"<!--\s*@(test|device|os|require|setup|hidden|var|prereq)[^<>]*-->")
@@ -460,6 +470,29 @@ def _risky_counts(text: str) -> dict[str, int]:
     return counts
 
 
+def bare_hosts(line: str) -> list[str]:
+    """The bare hosts in one line, in order (see _HOST_RUN)."""
+    out = []
+    for run in _HOST_RUN.finditer(line):
+        if not _HOST_END.match(line, run.end()):
+            continue
+        text = run.group()
+        body = text[:-1] if text.endswith(".") else text
+        last = body.rfind(".")
+        if last < 1 or len(body) - last < 3 or not _HOST_LETTER.match(body, last + 1):
+            continue   # the last label needs a letter and one more character
+        # A host starts after the last empty label (a leading "." or ".."), at a character that is
+        # the run's first or follows punctuation.
+        j = body.rfind("..", 0, last + 1)
+        floor = j + 1 if j >= 0 else (0 if body.startswith(".") else -1)
+        for p in range(floor + 1, last):
+            at = run.start() + p
+            if body[p] != "." and (at == 0 or not _NO_HOST_AFTER.match(line[at - 1])):
+                out.append(text[p:])
+                break
+    return out
+
+
 def content_checks(path: str, f: dict, domains: set[str] | None,
                    known: dict[str, set[str]] | None) -> tuple[list[str], list[str]]:
     """(reject, human) findings for one file of a patch. Commands are judged on each hunk's
@@ -498,7 +531,7 @@ def content_checks(path: str, f: dict, domains: set[str] | None,
     # A download command can name a host without a scheme ("curl evil.example/x.sh").
     for line in added.split("\n"):
         if DOWNLOADER.search(line):
-            hosts += [(m.group(1), False) for m in BARE_HOST.finditer(URL.sub(" ", line))]
+            hosts += [(h, False) for h in bare_hosts(URL.sub(" ", line))]
     for raw, userinfo in hosts:
         host = raw.lower().rstrip(".")
         if userinfo:
