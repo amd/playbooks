@@ -8,16 +8,16 @@ SPDX-License-Identifier: MIT
 
 要下载 Qwen3.5 9B 模型：
 
-1. 在键盘上按下 "Ctrl" + "Shift" + "M"，或点击左侧边栏的 "Discover" 选项卡（放大镜图标）
+1. 按下键盘上的 "Ctrl" + "Shift" + "M"，或点击左侧边栏中的 "Discover" 标签页（放大镜图标）
 2. 搜索 `Qwen3.5 9B`
-3. 选择一个量化版本（推荐使用 `Q4_K_M`，它在大小和质量之间取得了良好的平衡），然后点击下载
+3. 选择一种量化版本（推荐的 `Q4_K_M` 在大小和质量之间取得了良好的平衡），然后点击 Download
 
 <p align="center">
   <img src="/api/dependencies/assets/lmstudio_download_qwen.png" alt="LM Studio Download Models" width="600"/>
 
 LM Studio 会自动下载模型并将其放置到正确的目录中。
 
-如果你想下载其他模型，可以在 Discover 选项卡中搜索它们，LM Studio 会处理剩下的工作。
+如果你想下载其他模型，可以在 Discover 标签页中搜索，其余的工作 LM Studio 会为你处理。
 
 <!-- @os:windows -->
 <!-- @test:id=lmstudio-model-present-qwen-windows timeout=60 hidden=True -->

@@ -6,18 +6,18 @@ SPDX-License-Identifier: MIT
 
 #### ROCm
 
-**将当前用户添加到 render 和 video 用户组。** 
+**将当前用户添加到 render 和 video 组。** 
 ```bash
 sudo usermod -a -G render,video $LOGNAME
 ```
 
-**重启系统以应用设置。**
+**重启系统以应用这些设置。**
 ```bash
 sudo reboot
 ```
 
-**在创建的虚拟环境中安装 ROCm。**
-> **注意**：请确保虚拟环境在继续操作前处于激活状态。
+**在已创建的虚拟环境中安装 ROCm。**
+> **注意**：继续操作之前，请确保虚拟环境已激活。
 
 <!-- @device:halo_box,halo,grgh -->
 <!-- @test:id=install-rocm timeout=300 setup=activate-venv -->

@@ -11,29 +11,31 @@ SPDX-License-Identifier: MIT
 
 # 平台配置
 
-本文档介绍了运行此 playbook 所需的平台配置。
+本文档介绍运行此操作手册所需的平台配置。
 
-## 所需应用程序/框架
+## 所需应用/框架
 
 ### Windows/Linux
 
 - **Lemonade Server** 应按照
   [Lemonade 安装指南](https://lemonade-server.ai/docs/guide/install/)进行安装。
 - **Node.js 22.12 或更高版本**以及 `npm`，供 `agent-canvas` CLI 使用。
-- **uv**，Agent Canvas 用于管理智能体服务器环境的 Python 包管理器。可从
+- **uv**，Agent Canvas 用来管理智能体服务器环境的
+  Python 包管理器。请参照
   [uv 安装指南](https://docs.astral.sh/uv/getting-started/installation/)进行安装。
 
 ## 所需模型
 
 ### Windows/Linux
 
-在启动此 playbook 之前，必须在 Lemonade Server 中提供以下模型。
+在开始此操作手册之前，以下模型必须可供 Lemonade Server
+使用。
 
 | 模型类型 | 模型 ID | 备注 |
 | --- | --- | --- |
-| GGUF 聊天模型 | `Qwen3.6-35B-A3B-GGUF` | 由 Lemonade Server 在 `http://127.0.0.1:13305/api/v1` 上提供。在内存小于 32 GB 的设备上，请使用更小的 GGUF 模型。 |
+| GGUF 聊天模型 | `Qwen3.6-35B-A3B-GGUF` | 由 Lemonade Server 在 `http://127.0.0.1:13305/api/v1` 上提供服务。在内存小于 32 GB 的设备上，请使用较小的 GGUF 模型。 |
 
-使用以下命令启动该模型：
+使用以下命令启动模型：
 
 ```bash
 lemonade config set llamacpp.backend=vulkan

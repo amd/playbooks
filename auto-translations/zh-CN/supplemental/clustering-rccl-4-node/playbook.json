@@ -1,6 +1,6 @@
 {
   "id": "clustering-rccl-4-node",
-  "title": "Ryzen™ AI Halo 四机集群与 RCCL",
-  "description": "使用四台 Ryzen™ AI Halo 设备搭配 RCCL 搭建多节点集群，用于分布式工作负载",
+  "title": "使用 RCCL 将四台 Ryzen™ AI Halo 组建为集群",
+  "description": "使用四台 Ryzen™ AI Halo 设备和 RCCL 搭建多节点集群，用于分布式工作负载",
   "auto_translated": true
 }

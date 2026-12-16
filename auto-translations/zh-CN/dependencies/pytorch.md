@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
 
 #### PyTorch
 
-**在创建的虚拟环境中安装支持 AMD ROCm™ 软件的 PyTorch**:
+在已创建的虚拟环境中**安装支持 AMD ROCm™ 软件的 PyTorch**：
 
 <!-- @device:halo,grgh,halo_box -->
 <!-- @test:id=install-pytorch timeout=600 setup=activate-venv -->
@@ -48,4 +48,4 @@ python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "to
 <!-- @test:end -->
 <!-- @device:end -->
 
-如需了解其他设备的信息,请参阅 [ROCm 10.2.0 文档](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html) 以获取完整说明。
+对于其他设备，请参阅 [ROCm 10.2.0 文档](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html)以获取完整说明。

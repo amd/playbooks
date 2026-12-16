@@ -11,7 +11,7 @@ SPDX-License-Identifier: MIT
 
 # 平台配置
 
-本文档描述了运行该 playbook 时所需的平台配置。
+本文档介绍运行本 playbook 所需的平台配置。
 
 ## Windows
 
@@ -21,18 +21,18 @@ LM Studio 应已预先安装：
 
 | 组件 | 版本 | 位置 |
 |-----------|---------|----------|
-| **LM Studio（模型 + Msc）** | v0.4.0 | `C:\Users\...\.lmstudio` |
+| **LM Studio（模型 + 其他）** | v0.4.0 | `C:\Users\...\.lmstudio` |
 | **LM Studio（程序）** | v0.4.0 | `C:\Program Files\LM Studio` |
 | **LM Studio（缓存）** | v0.4.0 | `C:\Users\...\AppData\Roaming\LM Studio` |
 
 ### 模型下载
 
-以下模型应已存在于 LM Studio 模型目录（`C:\Users\...\.lmstudio\models`）中：
+以下模型应已存在于 LM Studio 的模型目录（`C:\Users\...\.lmstudio\models`）中：
 
-| 设备 | 模型类型 | 量化 | 大小（GB） | 位置 |
+| 设备 | 模型类型 | 量化 | 大小 (GB) | 位置 |
 | ----- |------------|--------------|------|----------|
-| AMD Ryzen™ AI Halo Developer Platform <br> AMD Ryzen™ AI Max+ | OpenAI GPT-OSS 120B | `MXFP4` | 63.39 | `models\ggml-org` |
-| AMD Ryzen™ AI 300 HX <br> AMD Ryzen™ AI 300 <br> AMD Radeon™ 7000 Series Graphics <br> AMD Radeon™ 9000 Series Graphics | Qwen3.5 9B | `Q4_K_M` | 6.55 | `models\lmstudio-community` |
+| AMD Ryzen™ AI Halo 开发者平台 <br> AMD Ryzen™ AI Max+ | OpenAI GPT-OSS 120B | `MXFP4` | 63.39 | `models\ggml-org` |
+| AMD Ryzen™ AI 300 HX <br> AMD Ryzen™ AI 300 <br> AMD Radeon™ 7000 系列显卡 <br> AMD Radeon™ 9000 系列显卡 | Qwen3.5 9B | `Q4_K_M` | 6.55 | `models\lmstudio-community` |
 
 ---
 
@@ -40,7 +40,7 @@ LM Studio 应已预先安装：
 
 ### LM Studio 安装
 
-更多详情请参见 [lmstudio.md](../../dependencies/lmstudio.md)。
+更多详情请参阅 [lmstudio.md](../../dependencies/lmstudio.md)。
 
 ### 模型下载
 
