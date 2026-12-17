@@ -1008,11 +1008,12 @@ systemctl --user enable firecrawl.service
 
 [SELF-HOST Firecrawl](https://github.com/firecrawl/firecrawl/blob/main/SELF_HOST.md) 非常适合那些需要完全掌控其抓取和数据处理环境的用户，但代价是需要投入额外的维护和配置工作。
 
-首先克隆代码仓库：
+首先将代码仓库克隆到你的主目录中。`systemd` 要求它位于 `~/firecrawl`，即上文 `firecrawl.service` 单元文件中 `WorkingDirectory` 所指向的位置：
 ```bash
+cd ~
 git clone https://github.com/firecrawl/firecrawl.git
 ```
-在 `/firecrawl` 目录下创建一个 `.env` 文件：
+在 `~/firecrawl` 目录下创建一个 `.env` 文件：
 ```bash
 # ===== Required ENVS ======
 PORT=3002
@@ -1027,7 +1028,7 @@ HOST=0.0.0.0
 ```bash
 podman pull ghcr.io/openclaw/openclaw:latest
 ```
-完成后，下载 OpenClaw Compose 文件 [openclaw-compose.yaml](assets/openclaw-compose.yaml)，并将其放置在根目录 `/firecrawl` 下：
+完成后，下载 OpenClaw Compose 文件 [openclaw-compose.yaml](assets/openclaw-compose.yaml)，并将其放置在 `~/firecrawl` 目录下：
 
 > 按照 `WorkingDirectory=${HOME}/firecrawl` 中的指定，这一约定是 `systemd` 正确定位并启动服务所必需的。
 
@@ -1035,8 +1036,9 @@ podman pull ghcr.io/openclaw/openclaw:latest
 
 ### 4. 通过 Firecrawl 启动 OpenClaw 服务
 
-在将控制权交给 `systemd` 之前，先手动运行该堆栈，验证一切是否正常工作：
+在将控制权交给 `systemd` 之前，先在 Compose 文件所在的 `~/firecrawl` 目录中手动运行该堆栈，验证一切是否正常工作：
 ```bash
+cd ~/firecrawl
 podman compose -f openclaw-compose.yaml up -d
 ```
 如果一切配置正确，你应该会看到 OpenClaw 容器成功启动，并且命令行输出应类似如下内容：
