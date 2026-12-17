@@ -914,36 +914,77 @@ class OpenHandsProvisioning(unittest.TestCase):
 
 
 class RyzenAINpuXrtProvisioning(unittest.TestCase):
-    """linux-npu-xrt.sh pins the bundle; the secret only overrides it."""
+    """The cvml batches need the bundle: a path variable under a secret base."""
 
-    def build(self, playbooks, npu_xrt_url=""):
+    BASE = "https://artifactory.example.invalid/artifactory/REPO"
+    PATH = "RyzenAI/1.9.0/drivers/RAI_1.9_Linux_NPU_XRT.zip"
+
+    def build(self, playbooks, env):
         cfg = {
             "device_families": {"stx": "ryzen_apu"},
             "provisioning": {
                 "linux_install_scripts": [],
                 "therock_url": "https://example.invalid/therock.tar.gz",
-                "ryzenai_npu_xrt_url": npu_xrt_url,
             },
             "extra_install_scripts": load_config()["extra_install_scripts"],
         }
+        keys = ("ORCHESTRAI_RYZENAI_NPU_XRT_PATH", "ORCHESTRAI_ARTIFACTORY_URL",
+                "ORCHESTRAI_RYZENAI_NPU_XRT_URL")
+        with mock.patch.dict(os.environ, {k: "" for k in keys}):
+            os.environ.update(env)
+            trigger.apply_env_overrides(cfg)
         batch = {"platform": "linux", "arch": "stx", "playbooks": playbooks}
         return trigger.make_builds(batch, cfg)
 
-    def test_cvml_without_override_uses_the_script_default(self):
-        builds, missing = self.build(["cvml"])
+    def test_path_is_joined_to_the_artifactory_base(self):
+        builds, missing = self.build(["cvml"], {
+            "ORCHESTRAI_RYZENAI_NPU_XRT_PATH": "/" + self.PATH,
+            "ORCHESTRAI_ARTIFACTORY_URL": self.BASE + "/",
+        })
         self.assertEqual(missing, [])
-        self.assertNotIn("RAI_NPU_XRT_URL", builds["vars"])
+        self.assertEqual(builds["vars"]["RAI_NPU_XRT_URL"], f"{self.BASE}/{self.PATH}")
         self.assertIn("InstallationScripts/ryzenai/linux-npu-xrt.sh",
                       [s["script"] for s in builds["install_scripts"]])
 
-    def test_cvml_override_is_forwarded(self):
-        builds, missing = self.build(["cvml"], "https://example.invalid/RAI_X_Linux_NPU_XRT.zip")
+    def test_path_wins_over_the_full_url_secret(self):
+        builds, missing = self.build(["cvml"], {
+            "ORCHESTRAI_RYZENAI_NPU_XRT_PATH": self.PATH,
+            "ORCHESTRAI_ARTIFACTORY_URL": self.BASE,
+            "ORCHESTRAI_RYZENAI_NPU_XRT_URL": "https://old.example.invalid/RAI_1.7.1.zip",
+        })
         self.assertEqual(missing, [])
-        self.assertEqual(builds["vars"]["RAI_NPU_XRT_URL"],
-                         "https://example.invalid/RAI_X_Linux_NPU_XRT.zip")
+        self.assertEqual(builds["vars"]["RAI_NPU_XRT_URL"], f"{self.BASE}/{self.PATH}")
 
-    def test_override_is_not_sent_to_other_batches(self):
-        builds, _ = self.build(["openhands-getting-started"], "https://example.invalid/x.zip")
+    def test_path_without_base_is_missing_the_base(self):
+        builds, missing = self.build(["cvml"], {"ORCHESTRAI_RYZENAI_NPU_XRT_PATH": self.PATH})
+        self.assertEqual(missing, ["ORCHESTRAI_ARTIFACTORY_URL"])
+        self.assertNotIn("RAI_NPU_XRT_URL", builds["vars"])
+
+    def test_full_url_in_the_path_variable_is_refused(self):
+        for path in (f"{self.BASE}/{self.PATH}", "RyzenAI/../secret.zip", "RyzenAI/1.9 .zip"):
+            with self.subTest(path=path):
+                builds, missing = self.build(["cvml"], {
+                    "ORCHESTRAI_RYZENAI_NPU_XRT_PATH": path,
+                    "ORCHESTRAI_ARTIFACTORY_URL": self.BASE,
+                })
+                self.assertEqual(len(missing), 1)
+                self.assertTrue(missing[0].startswith("ORCHESTRAI_RYZENAI_NPU_XRT_PATH (must be"))
+                self.assertNotIn("RAI_NPU_XRT_URL", builds["vars"])
+
+    def test_full_url_secret_is_still_read_without_a_path(self):
+        builds, missing = self.build(["cvml"], {
+            "ORCHESTRAI_RYZENAI_NPU_XRT_URL": "https://old.example.invalid/RAI_1.9.zip",
+        })
+        self.assertEqual(missing, [])
+        self.assertEqual(builds["vars"]["RAI_NPU_XRT_URL"], "https://old.example.invalid/RAI_1.9.zip")
+
+    def test_cvml_without_any_bundle_is_missing_the_path(self):
+        builds, missing = self.build(["cvml"], {})
+        self.assertEqual(missing, ["ORCHESTRAI_RYZENAI_NPU_XRT_PATH"])
+
+    def test_other_batches_need_no_bundle(self):
+        builds, missing = self.build(["openhands-getting-started"], {})
+        self.assertEqual(missing, [])
         self.assertNotIn("RAI_NPU_XRT_URL", builds["vars"])
 
 
