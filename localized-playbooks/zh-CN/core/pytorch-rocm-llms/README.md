@@ -20,9 +20,11 @@ SPDX-License-Identifier: MIT
 - 使用 PyTorch 和 ROCm 在本地运行 gpt-oss-20b 和 qwen3.5-4B 等 LLM
 - 创建一个使用 LLM 的文档摘要工具
 
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
 
 <!-- @require:memory-config -->
+<!-- @device:end -->
 
 <!-- @device:halo_box -->
 ## 检查软件更新
@@ -49,7 +51,7 @@ source pytorch-env/bin/activate
 <!-- @setup:id=activate-venv command="source pytorch-env/bin/activate" -->
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 **授予你的用户访问 GPU 设备的权限**（需要注销并重新登录才能生效）：
 
 ```bash
@@ -73,7 +75,7 @@ source pytorch-env/bin/activate
 <!-- @os:windows -->
 <!-- @device:halo_box -->
 在 Windows 上，在你选择的目录中打开终端，并按照以下命令创建一个已预装 ROCm+Pytorch 的 venv。
-<!-- @test:id=create-venv timeout=60 -->
+<!-- @test:id=create-venv timeout=180 -->
 ```bash
 python -m venv pytorch-env --system-site-packages
 pytorch-env\Scripts\activate
@@ -82,9 +84,14 @@ pytorch-env\Scripts\activate
 <!-- @setup:id=activate-venv command="pytorch-env\Scripts\activate" -->
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 在 Windows 上，在你选择的目录中打开终端，并按照以下命令创建一个 venv。
-<!-- @test:id=create-venv timeout=60 -->
+
+> [!IMPORTANT]
+> 请使用靠近驱动器根目录的短路径（例如 `C:\pt`）。层级过深的文件夹可能会触及
+> Windows 260 个字符的路径长度限制，导致安装失败。
+
+<!-- @test:id=create-venv timeout=180 -->
 ```bash
 python -m venv pytorch-env
 pytorch-env\Scripts\activate
@@ -102,20 +109,20 @@ pytorch-env\Scripts\activate
 
 ### 安装其他依赖项
 
-<!-- @var:id=ms_model device=halo,halo_box value="openai-mirror/gpt-oss-20b" -->
+<!-- @var:id=ms_model device=halo,grgh,halo_box value="openai-mirror/gpt-oss-20b" -->
 <!-- @var:id=ms_model device=stx,krk,rx7900xt,rx9070xt,r9700 value="Qwen/Qwen3.5-4B" -->
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 <!-- @prereq:modelscope-models-gpt-oss-20b -->
 <!-- @device:end -->
 <!-- @device:stx,krk,rx7900xt,rx9070xt,r9700 -->
 <!-- @prereq:modelscope-models-qwen3-5-4b -->
 <!-- @device:end -->
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 <!-- @os:windows -->
 <!-- @test:id=install-deps timeout=300 setup=activate-venv -->
 ```bash
-pip install transformers==4.57.1 safetensors==0.6.2 accelerate sentencepiece protobuf modelscope
+pip install transformers==5.10.1 safetensors accelerate sentencepiece protobuf modelscope
 ```
 <!-- @test:end -->
 <!-- @os:end -->
@@ -127,6 +134,13 @@ pip install transformers==5.10.1 safetensors accelerate sentencepiece protobuf m
 ```
 <!-- @test:end -->
 <!-- @os:end -->
+
+> **注意：** 如果模型加载失败或内存不足，请尝试安装 `kernels` 软件包，以便使用优化的量化方式加载模型。
+>
+> ```bash
+> # Use this version which is compatible with the Transformers version
+> pip install "kernels==0.14.1"
+> ```
 <!-- @device:end -->
 
 <!-- @device:stx,krk,rx7900xt,rx9070xt,r9700 -->
@@ -191,7 +205,7 @@ for script in ['run_llm.py', 'summarizer.py']:
 
 以下代码片段展示了如何使用该模型并自定义所提出的问题。
 
-<!-- @test:id=verify-imports timeout=120 hidden=True setup=activate-venv -->
+<!-- @test:id=verify-imports timeout=300 hidden=True setup=activate-venv -->
 ```python
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
@@ -202,7 +216,7 @@ print("PASS: All imports successful")
 ```
 <!-- @test:end -->
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 <!-- @test:id=run-model timeout=600 hidden=True setup=activate-venv -->
 ```python
 import torch
@@ -216,7 +230,8 @@ model = AutoModelForCausalLM.from_pretrained(
     model_dir,
     torch_dtype=torch.bfloat16,
     device_map="auto",
-    local_files_only=True
+    local_files_only=True,
+    disable_mmap=True
 )
 ```
 <!-- @test:end -->
