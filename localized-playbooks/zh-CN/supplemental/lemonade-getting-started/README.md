@@ -21,11 +21,11 @@ SPDX-License-Identifier: MIT
 * **探索 Web UI**，尝试视觉、语音转文本和图像生成等不同模态。
 * **在 Vulkan 和 AMD ROCm™ 软件之间切换 GPU 后端**。
 * **使用 OpenAI 兼容 API 构建由本地 LLM 驱动的 Python 应用**。
-<!-- @device:halo_box,halo,stx,krk -->
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 * 在 AMD Ryzen™ AI 硬件上使用混合（Hybrid）和 FLM 执行模式，在 AMD 神经处理单元（NPU）上运行模型。
 <!-- @device:end -->
 
-<!-- @device:halo_box,halo,stx,krk -->
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
 <!-- @require:memory-config -->
 <!-- @device:end -->
@@ -43,7 +43,7 @@ SPDX-License-Identifier: MIT
 - **约 4–30 GB 的可用磁盘空间**，具体取决于下载的模型。本教程使用的代码生成模型 `Qwen3.5-35B-A3B-GGUF` 约为 20 GB。
 - **Python 3.10–3.13**（用于 Python 应用部分）
 - 网络连接（有线或无线）
-<!-- @device:halo_box,halo,stx,krk -->
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 - [可选] 如果你想在 NPU 上运行模型，需要一块 AMD XDNA 2 NPU（Ryzen AI 300/400/Max 300 系列或 Z2 Extreme），并从 [Ryzen AI Software Installation Instructions](https://ryzenai.docs.amd.com/en/latest/inst.html#install-npu-drivers) 安装最新驱动程序。
 <!-- @device:end -->
 
@@ -51,7 +51,9 @@ SPDX-License-Identifier: MIT
 <!-- @require:driver -->
 <!-- @device:end -->
 
+<!-- @require = dependency docs rendered on the website; @prereq = CI-only, validated and auto-installed before tests (never rendered) -->
 <!-- @require:lemonade -->
+<!-- @prereq:lemonade-models-gemma-4-e2b,lemonade -->
 
 <!-- @test:id=lemonade-version timeout=60 hidden=True -->
 ```bash
@@ -109,7 +111,7 @@ Write-Host "OK: Model Gemma-4-E2B-it-GGUF responded"
 <!-- @os:end -->
 
 <!-- @os:linux -->
-<!-- @test:id=lemonade-update-linux timeout=120 hidden=True -->
+<!-- @test:id=lemonade-update-linux timeout=300 hidden=True -->
 ```bash
 sudo apt update
 sudo apt install --only-upgrade lemonade-server
@@ -543,7 +545,7 @@ Did you get it right? (y/n): y
 
 ---
 
-<!-- @device:halo_box,halo,stx,krk -->
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 在 NPU 上运行模型（可选）
 
 如果你使用的是 Ryzen AI 300/400/Max 300 系列或 Z2 Extreme,你的设备配备了内置的**神经处理单元(NPU)**,这是一款专门为 AI 工作负载设计的专用芯片，相比使用 GPU,在 NPU 上运行模型更加节能高效,非常适合用于后台 AI 任务、长时间会话以及电池供电场景。
@@ -589,7 +591,7 @@ FastFlowLM(FLM)模型专门针对 AMD 的 XDNA2 NPU 架构进行了优化,相对
 <!-- @device:end -->
 
 <!-- @os:linux -->
-<!-- @device:halo_box,halo,stx,krk -->
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 首次启动 `Lemonade` 应用时,默认不会启用 `FastFlowNPU` 后端。
 本地应用会打开安装页面,引导你完成设置。
 
@@ -599,7 +601,6 @@ FastFlowLM(FLM)模型专门针对 AMD 的 XDNA2 NPU 架构进行了优化,相对
 * 访问[官方 FLM](https://lemonade-server.ai/flm_npu_linux.html)文档,选择你的 Linux 发行版,按照 FLM 的安装步骤进行操作。
 * 按照安装页面上的说明启用 backports。
 * 从[标签页](https://github.com/FastFlowLM/FastFlowLM/tags)下载最新的 `v0.9.x` 版本。
-<!-- @device:end -->
 
 <!-- @device:halo_box -->
 >[!Note]
@@ -609,7 +610,7 @@ fastflowlm_0.9.X_debian13_amd64.deb
 ```
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk -->
+<!-- @device:halo,grgh,stx,krk -->
 ```
 fastflowlm_0.9.X_ubuntuY.Z_amd64.deb
 ```
@@ -620,7 +621,7 @@ fastflowlm_0.9.X_ubuntuY.Z_amd64.deb
 <!-- @device:end -->
 <!-- @os:end -->
 
-<!-- @device:halo_box,halo,stx,krk -->
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 安装成功后,你应该会在 **Lemonade Desktop App** 的**下载管理器**中看到 `flm:npu` 已完成。
 <p align="center">
   <img width="400" height="400" src="assets/FFLM-installationWizard.png" />
