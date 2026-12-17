@@ -13,11 +13,11 @@ SPDX-License-Identifier: MIT
 
 本教程提供了使用 PyTorch 和 ROCm 对大语言模型（LLM）进行微调的分步示例。内容涵盖了从标准微调到内存高效的参数高效微调（PEFT）策略等多种技术，方便你根据自身需求轻松调整模型。
 
-**使用的模型**：LLM-Research/gemma-3-4b-it（google/gemma-3-4b-it）  *（如为受限模型，请参阅 [启用 ModelScope 认证](#启用-modelscope-身份验证受限模型或未预安装的自定义模型)）*<br>
+**使用的模型**：LLM-Research/gemma-3-4b-it（google/gemma-3-4b-it）；QLoRA 脚本：openai-mirror/gpt-oss-20b（openai/gpt-oss-20b）  *（如为受限模型，请参阅 [启用 ModelScope 认证](#启用-modelscope-身份验证受限模型或未预安装的自定义模型)）*<br>
 **硬件**：支持 ROCm 的 AMD Radeon™ GPU  
 **框架**：PyTorch + ModelScope（Transformers、PEFT、Transformer Reinforcement Learning（TRL））
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 > **注意：** 
 > - 完整微调至少需要 **64 GB 系统内存**，其中至少 **32 GB 可供 GPU 使用**（这 32 GB 是 64 GB 中的一部分，而非额外增加）。
 > - 你也可以尝试其他模型架构，包括 **GPT-OSS-20B**，只需在提供的训练脚本中替换模型即可。
@@ -56,9 +56,11 @@ SPDX-License-Identifier: MIT
 - 如何保存和部署经过微调的模型
 - 如何监控训练过程并调试常见问题
 
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
 
 <!-- @require:memory-config -->
+<!-- @device:end -->
 
 <!-- @device:halo_box -->
 ## 检查软件更新
@@ -89,7 +91,7 @@ source finetune-venv/bin/activate
 <!-- @setup:id=activate-venv command="source finetune-venv/bin/activate" -->
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 **授予用户访问 GPU 设备的权限**（需注销后重新登录方可生效）：
 
 ```bash
@@ -110,7 +112,7 @@ source finetune-venv/bin/activate
 
 <!-- @os:windows -->
 <!-- @device:halo_box -->
-<!-- @test:id=create-venv timeout=60 -->
+<!-- @test:id=create-venv timeout=180 -->
 ```powershell
 python -m venv finetune-venv --system-site-packages
 finetune-venv\Scripts\activate
@@ -119,8 +121,8 @@ finetune-venv\Scripts\activate
 <!-- @setup:id=activate-venv command="finetune-venv\Scripts\activate" -->
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
-<!-- @test:id=create-venv timeout=60 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @test:id=create-venv timeout=180 -->
 ```powershell
 python -m venv finetune-venv
 finetune-venv\Scripts\activate
@@ -147,7 +149,7 @@ pip install transformers==5.10.1 safetensors==0.6.2 accelerate peft trl bitsandb
 **Windows：** 此处仅测试并支持核心软件包。**bitsandbytes 在 Windows 上支持不佳**，因此 Windows 安装未包含该组件；请在 Windows 上使用 LoRA 或完整微调（QLoRA 需要 bitsandbytes，且适用于 Linux 系统）。
 <!-- @test:id=install-deps timeout=300 setup=activate-venv -->
 ```bash
-pip install transformers==5.10.1 safetensors==0.6.2 datasets==4.2.0 accelerate peft trl "fsspec[http]>=2023.1.0,<=2025.9.0" "modelscope[datasets]"
+pip install transformers==5.10.1 safetensors==0.6.2 datasets==4.4.0 accelerate peft trl "fsspec[http]>=2023.1.0,<=2025.9.0" "modelscope[datasets]"
 ```
 <!-- @test:end -->
 <!-- @os:end -->
@@ -246,7 +248,7 @@ sys.exit(r.returncode)
 <!-- @test:end -->
 <!-- @os:end -->
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 <!-- @test:id=quick-train-full-finetuning timeout=1200 hidden=True setup=activate-venv -->
 ```python
 import os
@@ -366,11 +368,11 @@ from transformers import AutoTokenizer
 
 # Load model with LoRA or QLoRA adapters
 model = AutoPeftModelForCausalLM.from_pretrained(
-    "output-gemma-3-4b-it-qlora",   # or "output-gemma-3-4b-lora" depending on your training
+    "output-gpt-oss-20b-qlora",   # or "output-gemma-3-4b-it-lora" depending on your training
     device_map="auto",
     torch_dtype="auto"
 )
-tokenizer = AutoTokenizer.from_pretrained("output-gemma-3-4b-it-qlora")
+tokenizer = AutoTokenizer.from_pretrained("output-gpt-oss-20b-qlora")
 
 # Generate text
 prompt = "Explain quantum computing:"
@@ -389,7 +391,7 @@ tokenizer.save_pretrained("gemma-3-4b-merged")
 ```
 
 **注意：**  
-- 请确保模型目录名称（`output-gemma-3-4b-full`、`output-gemma-3-4b-qlora`）与你训练后实际得到的输出文件夹一致。  
+- 请确保模型目录名称（`output-gemma-3-4b-it-full`、`output-gpt-oss-20b-qlora`）与你训练后实际得到的输出文件夹一致。  
 - 如果你使用的是 LoRA 而非 QLoRA，只需相应地替换路径即可。  
 - 部分 Gemma 模型需要在 `from_pretrained` 中指定 `trust_remote_code=True`；如果看到相关警告，请添加此项。
 
@@ -453,7 +455,7 @@ print("PASS: QLoRA output looks correct")
 <!-- @test:end -->
 <!-- @os:end -->
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 <!-- @test:id=verify-full-finetuning-output timeout=300 hidden=True setup=activate-venv -->
 ```python
 import glob
@@ -579,8 +581,10 @@ GRAD_ACCUM_STEPS = 16  # Maintain effective batch size
 ```
 
 **2. 减小序列长度：**
+
+在训练脚本中创建 tokenizer 之后，立即在其上设置：
 ```python
-max_seq_length=256  # Instead of 512
+tokenizer.model_max_length = 256  # Instead of 512
 ```
 
 **3. 使用更激进的量化方式：**
@@ -599,13 +603,17 @@ model.gradient_checkpointing_enable()
 
 ### 查看 GPU 内存
 
-```bash
-# Check ROCm GPU status
-watch -n 1 amd-smi
+<!-- @os:linux -->
+在训练运行期间实时查看 GPU 状态和内存使用情况（按 `Ctrl-C` 停止）：
 
-# Show memory info
-rocm-smi --showmeminfo vram
+```bash
+watch -n 1 amd-smi
 ```
+<!-- @os:end -->
+
+<!-- @os:windows -->
+> **注意**：Windows 上不支持 `amd-smi`。要跟踪 GPU 利用率，你可以使用任务管理器，训练运行期间应能看到利用率上升。
+<!-- @os:end -->
 
 ### （可选）使用 Weights & Biases 跟踪实验
 
