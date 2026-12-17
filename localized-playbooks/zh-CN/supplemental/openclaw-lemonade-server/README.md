@@ -521,7 +521,7 @@ openclaw onboard \
 
 此命令会将 OpenClaw 的配置写入 `~/.openclaw/openclaw.json`。
 
-> **OpenClaw 上下文窗口大小设置：** 当 `contextTokens > contextWindow − reserveTokens` 时，OpenClaw 的上下文压缩（compaction）会被触发。默认的 `reserveTokensFloor` 为 20,000 个 token，这是一个下限值，当其低于 `reserveTokens` 时会覆盖后者，因此任何低于约 37k 的模型上下文都会触发无限的上下文压缩（compaction）循环。在配置中设置一个较低的保留值并一次性禁用该下限，即可适用于所有模型，无需针对每个模型单独调整：
+> **OpenClaw 上下文窗口大小设置：** 当 `contextTokens > contextWindow − reserveTokens` 时，OpenClaw 的上下文压缩（compaction）会被触发。默认的 `reserveTokensFloor` 为 20,000 个 token，它是一个下限值：当 `reserveTokens` 低于该值时，会以该下限覆盖 `reserveTokens`，因此任何低于约 37k 的模型上下文都会触发无限的上下文压缩（compaction）循环。在配置中设置一个较低的保留值并一次性禁用该下限，即可适用于所有模型，无需针对每个模型单独调整：
 >
 > ```json
 > "compaction": {
