@@ -359,10 +359,10 @@ def make_builds(batch, cfg):
                 build_vars["driver_source"] = source
             if sources_json:
                 build_vars["driver_sources_json"] = sources_json
-        if "cvml" in batch_playbook_ids(batch):
-            npu_xrt_url = prov.get("ryzenai_npu_xrt_url", "")
-            if not npu_xrt_url:
-                missing.append("ORCHESTRAI_RYZENAI_NPU_XRT_URL")
+        # Without an override, linux-npu-xrt.sh installs the Ryzen AI bundle
+        # that ucicd-provisioning pins.
+        npu_xrt_url = prov.get("ryzenai_npu_xrt_url", "")
+        if npu_xrt_url and "cvml" in batch_playbook_ids(batch):
             build_vars["RAI_NPU_XRT_URL"] = npu_xrt_url
 
     # Per-playbook extra provisioning scripts (e.g. enabling WSL for playbooks
