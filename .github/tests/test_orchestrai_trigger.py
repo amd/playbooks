@@ -913,5 +913,39 @@ class OpenHandsProvisioning(unittest.TestCase):
         self.assertEqual(builds["install_scripts"], [])
 
 
+class RyzenAINpuXrtProvisioning(unittest.TestCase):
+    """linux-npu-xrt.sh pins the bundle; the secret only overrides it."""
+
+    def build(self, playbooks, npu_xrt_url=""):
+        cfg = {
+            "device_families": {"stx": "ryzen_apu"},
+            "provisioning": {
+                "linux_install_scripts": [],
+                "therock_url": "https://example.invalid/therock.tar.gz",
+                "ryzenai_npu_xrt_url": npu_xrt_url,
+            },
+            "extra_install_scripts": load_config()["extra_install_scripts"],
+        }
+        batch = {"platform": "linux", "arch": "stx", "playbooks": playbooks}
+        return trigger.make_builds(batch, cfg)
+
+    def test_cvml_without_override_uses_the_script_default(self):
+        builds, missing = self.build(["cvml"])
+        self.assertEqual(missing, [])
+        self.assertNotIn("RAI_NPU_XRT_URL", builds["vars"])
+        self.assertIn("InstallationScripts/ryzenai/linux-npu-xrt.sh",
+                      [s["script"] for s in builds["install_scripts"]])
+
+    def test_cvml_override_is_forwarded(self):
+        builds, missing = self.build(["cvml"], "https://example.invalid/RAI_X_Linux_NPU_XRT.zip")
+        self.assertEqual(missing, [])
+        self.assertEqual(builds["vars"]["RAI_NPU_XRT_URL"],
+                         "https://example.invalid/RAI_X_Linux_NPU_XRT.zip")
+
+    def test_override_is_not_sent_to_other_batches(self):
+        builds, _ = self.build(["openhands-getting-started"], "https://example.invalid/x.zip")
+        self.assertNotIn("RAI_NPU_XRT_URL", builds["vars"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
