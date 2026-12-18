@@ -182,7 +182,7 @@ supplied via a handful of `LLM_*` settings, it can run against any compatible AP
 | **Translator model** | `LLM_MODEL` | A capable large language model. |
 | **Judge / scorer model** | `LLM_JUDGE_MODEL` | A separate, independent model, ideally from a different model family, used only to score quality, to reduce self-evaluation bias. |
 | **API format** | `LLM_PROVIDER` | `anthropic` (Messages API, `POST <base>/v1/messages`) or `openai` (`/chat/completions`). |
-| **Endpoint (base URL)** | `LLM_BASE_URL` | The LLM API to call. |
+| **Endpoint (base URL)** | `LLM_BASE_URL` | The LLM API to call. The agent checkers use it too while `AGENT_CHAT_BASE_URL` is unset and `LLM_PROVIDER` is `openai` (see `.github/agent/README.md`). |
 | **Auth** | `LLM_EXTRA_HEADERS` | A JSON map of extra request headers (e.g. an API-management subscription key), as your endpoint requires. The only one that is a secret. |
 | **Sampling** | (in code) | `temperature=0`; retries bump temperature only to fix placeholder/quality issues. |
 
@@ -271,7 +271,7 @@ translated only by manually running the workflow.
    | Name | Kind | What to put in it | Example |
    |------|------|-------------------|---------|
    | `LLM_PROVIDER` | variable | API format of your endpoint: `anthropic` (Messages API) or `openai` (chat/completions). | `openai` |
-   | `LLM_BASE_URL` | variable | Base URL of the LLM API to call (no trailing `/chat/completions` or `/messages`; the script appends the path). | `https://your-llm-gateway.example.com/v1` |
+   | `LLM_BASE_URL` | variable | Base URL of the LLM API to call (no trailing `/chat/completions` or `/messages`; the script appends the path). The agent checkers use it too, with the agent key, while `AGENT_CHAT_BASE_URL` is unset and `LLM_PROVIDER` is `openai`: set `AGENT_CHAT_BASE_URL` before pointing this elsewhere. | `https://your-llm-gateway.example.com/v1` |
    | `LLM_MODEL` | variable | The translator model name exactly as your endpoint lists it. | `Claude-Fable-5-2` |
    | `LLM_JUDGE_MODEL` | variable | An independent model, ideally from another family, used only to score quality. | `GPT-6.2-Astra` |
    | `LLM_EXTRA_HEADERS` | **secret** | JSON object of request headers used to authenticate, e.g. an API-management subscription key. | `{"Ocp-Apim-Subscription-Key":"<your-key>"}` |

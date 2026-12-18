@@ -60,7 +60,7 @@ The automation reads a marker only from the **last line** of its own comments
 | Last line | Comment | Meaning |
 |---|---|---|
 | `<!-- agent-check fp=… sha=… security=pass\|fail review=approve\|comment\|request_changes merge_ok=yes\|no -->` | "Automated checks: …" (`pr_post.py`) | Security check + review of the diff with fingerprint `fp` |
-| `<!-- agent-check-error sha=… -->` | same | A checker did not answer; `agent/gate` stays `pending`; the hourly sweep retries |
+| `<!-- agent-check-error fp=… tries=N sha=… -->` | same | A checker did not run or did not answer (the comment says why; "not configured" names the setting or file to fix); `agent/gate` stays `pending`; the hourly sweep retries until `tries` reaches 3 |
 | `<!-- agent-gate -->` | "Merge status: …" (`merge_prefetch.py`, `merge_act.py`) | What the merge gate waits for, or "merged" |
 | `<!-- orchestrai-orc-report -->` (first line) | `!orc` results | Hardware results of a manual `!orc` run |
 | `<!-- agent-fix … -->` | On issues and in agent PR bodies (`publish.py`) | What the fix agent did |
@@ -96,9 +96,9 @@ the PR's next action.
 | 6 | A PR not opened by the automation does not use an `agent/issue-` branch | hold | Ask the author to rename the branch |
 | 7 | The newest change to `agent-hold` or `needs-human` is not a removal by someone without write access; the label history is readable (under 3000 events) | hold | Look at why the label came off; adding and removing it yourself clears this |
 | 8 | No one with write access has "changes requested" as their latest review (over 3000 reviews also holds) | hold | That reviewer approves or dismisses their review |
-| 9 | No AI attribution (`Co-Authored-By:` an AI, "Generated with …") in the title, the description or any commit message, re-read on every pass | hold | The author edits the description or rewords the commits |
+| 9 | No AI attribution (`Co-Authored-By:` an AI, "Generated with …") in the title, the description or any commit message, re-read on every pass (250 or more commits also holds: GitHub lists only the newest 250) | hold | The author edits the description or rewords the commits (at 250 or more commits: squashes them), or a maintainer merges by hand. The diff stays the same, so re-run the agent check with `force=true` (section 5) to clear the old `merge_ok=no` |
 | 10 | Fewer than 300 changed files (the compare API lists no more) | hold | Split the PR |
-| 11 | `agent-check` marker exists with the current `fp` | wait | Re-run the agent checks; if the `AGENT_PR_CHECKS` variable is `off`, none will come: review it yourself. A check that errors three times on the same changes adds `needs-human` and is not retried |
+| 11 | `agent-check` marker exists with the current `fp` | wait | Re-run the agent checks; if the `AGENT_PR_CHECKS` variable is `off`, none will come: review it yourself. A check that errors three times on the same changes adds `needs-human` and is not retried: once the cause is fixed (a "not configured" error names the setting or file to fix), remove `needs-human` and re-run the check with `force=true` (section 5) |
 | 12 | `security=pass` | skip | Read the findings table; the author fixes, or you judge it a false positive and say why |
 | 13 | `review=approve` and `merge_ok=yes`. Any automatic finding from `verify_patch.py` (new package, model repo, image, GitHub repo or domain; risky command; test-tag change; AI attribution) forces `merge_ok=no` | skip | `comment` or `merge_ok=no` means the reviewer wanted a person: do the review yourself (section 4) |
 | 14 | No path under `.github/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `auto-translations/`, `website/`, `LICENSE`, `SECURITY.md`, and no agent instruction file (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.claude/`) at any depth | hold | A maintainer reviews and merges by hand; CODEOWNERS names who |
@@ -165,7 +165,7 @@ plainly.
 
 | Situation | Command |
 |---|---|
-| Agent check missing, errored or stale | `gh workflow run agent-pr.yml -R amd/playbooks --ref main -f pr=$N` |
+| Agent check missing, errored or stale | `gh workflow run agent-pr.yml -R amd/playbooks --ref main -f pr=$N` (after three errors: remove `needs-human` and add `-f force=true`) |
 | Agent check wrong on an unchanged diff | same, plus `-f force=true` |
 | Merge status out of date | `gh workflow run agent-merge.yml -R amd/playbooks --ref main -f pr=$N` |
 | A CI job failed (flake, runner) | `gh run rerun <run-id> -R amd/playbooks --failed` (run id from `gh pr checks` URLs) |
@@ -186,8 +186,8 @@ needs no second dispatch.
 | Want | Do |
 |---|---|
 | Keep a PR from merging automatically | `gh pr edit $N -R amd/playbooks --add-label agent-hold` |
-| Stop all agents on a PR or issue until you decide | `--add-label needs-human` |
-| Hand it back to the agents | `--remove-label needs-human` (and `agent-hold`), then dispatch `agent-merge.yml` |
+| Stop the fix agent on an issue, or merging on a PR, until you decide (PR checks still run) | `--add-label needs-human` |
+| Hand it back to the agents | `--remove-label needs-human` (and `agent-hold`), then dispatch `agent-merge.yml`. If the label came from three errored agent checks, first re-run the check with `force=true` (section 5) |
 | No agent checks at all on a PR | `--add-label agent-review-skip` |
 | Fix agent should try an issue now | `gh issue edit <n> -R amd/playbooks --add-label agent-fix` |
 | Fix agent should never pick an issue | `--add-label agent-skip` |

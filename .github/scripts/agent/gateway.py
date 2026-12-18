@@ -19,9 +19,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import urllib.parse
 
 KEY_HEADER = "Ocp-Apim-Subscription-Key"
+# The gateway endpoints: error text posted in comments does not repeat their URLs or host names.
+ENDPOINT_VARS = ("AGENT_CHAT_BASE_URL", "AGENT_LLM_BASE_URL", "LLM_BASE_URL")
 
 
 def headers() -> dict[str, str]:
@@ -76,8 +80,27 @@ def runner_secrets() -> list[str]:
     return out
 
 
+def endpoint_names() -> list[str]:
+    """The endpoint URLs set in the environment, and their host names."""
+    names = []
+    for var in ENDPOINT_VARS:
+        url = (os.environ.get(var) or "").strip()
+        if len(url) < 8:
+            continue
+        names.append(url)
+        try:
+            host = urllib.parse.urlsplit(url if "://" in url else "//" + url).hostname
+        except ValueError:
+            host = None
+        if host and len(host) >= 4:
+            names.append(host)
+    return names
+
+
 def redact(text: str, limit: int = 300) -> str:
-    """Error text safe to log or post: every gateway secret replaced, then cut to LIMIT."""
+    """Error text safe to log or post: every gateway secret replaced, then the endpoints' URLs and
+    host names, which a certificate error or an error page can quote, so comments do not repeat
+    them; cut to LIMIT."""
     text = str(text)
     try:
         vals = secret_values(headers())
@@ -86,6 +109,10 @@ def redact(text: str, limit: int = 300) -> str:
     raw = (os.environ.get("AGENT_LLM_KEY") or "").strip()
     for v in sorted(set(vals + ([raw] if len(raw) >= 8 else [])), key=len, reverse=True):
         text = text.replace(v, "[redacted]")
+    names = sorted(set(endpoint_names()), key=len, reverse=True)
+    if names:
+        # One pass, longest first, so a shorter name never matches inside a replacement.
+        text = re.sub("|".join(map(re.escape, names)), "[gateway host]", text, flags=re.IGNORECASE)
     return text[:limit]
 
 

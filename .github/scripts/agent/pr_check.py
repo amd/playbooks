@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import ROOT, model_for  # noqa: E402
-from llm import UNTRUSTED, ask_json, fence, prompt, system  # noqa: E402
+from llm import UNTRUSTED, NotConfigured, ask_json, fence, prompt, system  # noqa: E402
 
 SEVERITIES = ("blocking", "major", "minor", "nit")
 
@@ -69,7 +69,7 @@ def run(role: str, build_system, data: str, validate) -> dict:
         model = model_for(role)
         return ask_json(model, build_system(), data, validate)
     except (Exception, SystemExit) as exc:  # noqa: BLE001
-        what = "not configured: " if not model or isinstance(exc, FileNotFoundError) else ""
+        what = "not configured: " if not model or isinstance(exc, (FileNotFoundError, NotConfigured)) else ""
         return {"verdict": "error", "summary": f"{what}{type(exc).__name__}: {str(exc)[:300]}", "findings": [],
                 "model": model or "(not configured)"}
 

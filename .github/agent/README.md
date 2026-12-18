@@ -20,7 +20,7 @@ All of these must hold:
 1. The security check passed and the review approved with `merge_ok` on the PR's **current** changes. Any automatic finding from `verify_patch.py` (a new package, model repo, container image, GitHub repo or domain, a risky command, a test-tag change) sets `merge_ok` to no.
 2. It changes nothing under `.github/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `SECURITY.md`, `LICENSE`, `auto-translations/`, `website/`. Those always wait for a maintainer.
 3. No one with write access has "changes requested" as their latest review.
-4. No commit message, title or description carries AI attribution (a `Co-Authored-By:` trailer for an AI, or a "Generated with …" footer). This is re-read on every pass.
+4. No commit message, title or description carries AI attribution (a `Co-Authored-By:` trailer for an AI, or a "Generated with …" footer). This is re-read on every pass. A PR with 250 or more commits waits for a maintainer: GitHub lists only the newest 250, so older commit messages, if any, cannot be checked.
 5. An agent PR passed the patch checks (`agent-automerge-eligible`), and that label came from the automation or a writer. The fix agent adds it only when the issue came from a writer, or a writer added `agent-fix` after the last text from anyone else (issue body or comment). Otherwise the PR gets `needs-human`.
 6. A fork PR (from a writer) changes nothing hardware CI would run after the merge (tested playbooks, shared dependency steps, test tags, platform lists), because OrchestrAI does not run fork code.
 7. The required checks passed on the head commit, and the hardware gate (`Test Gate (Required)`) passed. `agent-no-hw-tests` skips the hardware wait only when the automation or a writer added it.
@@ -42,7 +42,7 @@ All of these must hold:
 | Variable `AGENT_FIX=off` | No fix attempts. |
 | Variable `AGENT_PR_CHECKS=off` | No security checks or reviews. |
 | Label `agent-hold` on a PR | Never merge it automatically. |
-| Label `needs-human` | The agents stop and wait for a maintainer. Remove it to hand back. |
+| Label `needs-human` | The fix agent skips the issue and the automation does not merge the PR; PR checks still run on new changes. Remove it to hand back. When a PR got it because its agent check errored three times on the same changes (for example a "not configured" setting), fix the cause, remove it, then re-run the check: `gh workflow run agent-pr.yml -R amd/playbooks --ref main -f pr=<N> -f force=true`. |
 | Label `agent-skip` on an issue | The fix agent never picks it. |
 | Label `agent-fix` on an issue | Attempt a fix now, even if it was declined before. |
 | Label `agent-review-skip` on a PR | No agent checks. |
@@ -61,14 +61,14 @@ All of these must hold:
 | `AGENT_ISSUE_CHECK_MODEL` | **required** | Second opinion on declines and questions |
 | `LLM_MODEL`, `LLM_JUDGE_MODEL` | **required** | Translation and its judge (`translate-playbooks.yml`) |
 | `AGENT_LLM_BASE_URL` | **required** | The gateway's Anthropic endpoint, for Claude Code |
-| `AGENT_CHAT_BASE_URL` | `LLM_BASE_URL` | The gateway's OpenAI-compatible endpoint, for the checker models |
+| `AGENT_CHAT_BASE_URL` | `LLM_BASE_URL`, only while `LLM_PROVIDER` is `openai` | The gateway's OpenAI-compatible endpoint (an `https://` URL), for the checker models. When it falls back, the checkers send the agent key to `LLM_BASE_URL` too, so set it if the translator moves to another endpoint. |
 | `AGENT_LLM_USER` | none | `user` header, if the gateway asks for one |
 | `AGENT_MERGE_METHOD` | `squash` | Merge method |
 | `CLAUDE_CODE_VERSION` | **required** (an exact version) | Pins the Claude Code CLI. Every install route must report this version; the canary fails until it is set. Bump it with the model, and run the canary after. |
 
 Secret: `AGENT_LLM_KEY`, either the gateway subscription key on its own or a JSON object of headers.
 
-**Models live only in the repository variables marked required.** [`roles.json`](roles.json) maps each role to its variable; a job whose variable is empty stops with an error naming it. Use the gateway's dashed IDs. For the fix agent, `claude-opus-5-5[1m]` gives Claude Code the 1M-token context: Claude Code strips `[1m]` before calling the gateway, so the suffix is right here even though a raw API call rejects it. A workflow cannot change repository variables, so the model watch recommends changes in its tracking issue and a maintainer applies them.
+**Models live only in the repository variables marked required.** [`roles.json`](roles.json) maps each role to its variable. An empty `AGENT_MODEL` stops the fix agent, and any empty one fails the canary, with an error naming it; a checker posts "not configured" with the name instead. Use the gateway's dashed IDs. For the fix agent, `claude-opus-5-5[1m]` gives Claude Code the 1M-token context: Claude Code strips `[1m]` before calling the gateway, so the suffix is right here even though a raw API call rejects it. A workflow cannot change repository variables, so the model watch recommends changes in its tracking issue and a maintainer applies them.
 
 ## Safety design
 

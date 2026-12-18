@@ -31,7 +31,7 @@ LABEL_AUTHORED = "agent-authored"
 LABEL_FIX = "agent-fix"              # a maintainer asks for a fix attempt now
 LABEL_SKIP = "agent-skip"            # never pick this issue
 LABEL_DECLINED = "agent-declined"    # the agent looked and could not fix it
-LABEL_NEEDS_HUMAN = "needs-human"    # the agents stop and wait for a maintainer
+LABEL_NEEDS_HUMAN = "needs-human"    # the fix agent skips the issue and the PR does not merge; PR checks still run
 LABEL_ELIGIBLE = "agent-automerge-eligible"
 LABEL_NO_HW = "agent-no-hw-tests"
 LABEL_HOLD = "agent-hold"            # never merge this PR automatically
@@ -457,7 +457,12 @@ def attribution_findings(n: int, body: str | None, title: str | None = "") -> li
     commit messages. Read fresh on each pass: editing these does not change the fingerprint."""
     out = [f"PR title: has AI attribution ({line})" for line in attribution_lines(title or "")]
     out += [f"PR description: has AI attribution ({line})" for line in attribution_lines(body or "")]
-    for c in paginate(f"/repos/{REPO}/pulls/{n}/commits", limit=250):
+    commits = paginate(f"/repos/{REPO}/pulls/{n}/commits", limit=250)
+    if len(commits) >= 250:   # GitHub lists only a PR's newest 250 commits: fail closed on older ones
+        out.append("commits: GitHub lists only the newest 250 commits of a PR, so older commit messages may not "
+                   "have been checked for AI attribution; merge it by hand, or squash the branch and re-run the "
+                   "agent check with force")
+    for c in commits:
         for line in attribution_lines(c["commit"]["message"]):
             out.append(f"commit {c['sha'][:7]}: has AI attribution ({line}); the repository does not allow it "
                        "(AGENTS.md), so the commit message needs rewording")

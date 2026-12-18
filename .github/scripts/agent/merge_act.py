@@ -44,7 +44,12 @@ def main() -> int:
         log(f"#{n} became a draft or was labelled {LABEL_HOLD}/{LABEL_NEEDS_HUMAN} after the gate pass; not acting")
         return 0
     if d["decision"] == "error":
-        note(n, "waiting", f"The final approver ({model}) did not answer; trying again on the next pass.")
+        if d.get("config_error"):
+            note(n, "waiting", f"The final approver is not configured: {neutralize(d.get('reason', ''), 300).rstrip('.')}. "
+                               "A maintainer needs to fix the repository settings (see `.github/agent/README.md`); "
+                               "trying again on the next pass.")
+        else:
+            note(n, "waiting", f"The final approver ({model}) did not answer; trying again on the next pass.")
         return 0
     if d["decision"] != "merge":
         gh("POST", f"/repos/{REPO}/issues/{n}/labels", {"labels": [LABEL_NEEDS_HUMAN]})
@@ -62,7 +67,7 @@ def main() -> int:
         note(n, "needs a maintainer", "A maintainer requested changes (" + ", ".join(requested) + "); not merging.")
         return 0
     if attribution_findings(n, pr.get("body"), pr.get("title")):
-        note(n, "needs a maintainer", "AI attribution was added to the title, the description or a commit message; "
+        note(n, "needs a maintainer", "The AI attribution check did not pass (title, description or commit messages); "
                                       "not merging.")
         return 0
     if (pr.get("base") or {}).get("ref") != "main":

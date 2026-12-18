@@ -53,7 +53,7 @@ def resolve(role: str) -> str:
     var = load()["roles"][role]["var"]
     if not model:
         raise Unset(f"Repository variable {var} is not set: set it to the gateway model for the {role} role "
-                    f"(gh variable set {var} --body <model> -R amd/playbooks).")
+                    f"(gh variable set {var} --body MODEL_ID -R amd/playbooks).")
     if role in INDEPENDENT:
         for fv in FIX_VARS:
             if same_base(model, os.environ.get(fv) or ""):

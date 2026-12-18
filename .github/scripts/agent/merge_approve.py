@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import model_for  # noqa: E402
-from llm import UNTRUSTED, ask_json, fence, prompt  # noqa: E402
+from llm import UNTRUSTED, NotConfigured, ask_json, fence, prompt  # noqa: E402
 
 
 def validate(v: dict) -> None:
@@ -52,7 +52,8 @@ def main() -> int:
             v = ask_json(model, prompt("approve-prompt.md"), data, validate, 3000)
         except (Exception, SystemExit) as exc:  # noqa: BLE001
             v = {"decision": "error", "reason": f"{type(exc).__name__}: {str(exc)[:300]}",
-                 "model": model or "(not configured)"}
+                 "model": model or "(not configured)",
+                 "config_error": not model or isinstance(exc, (FileNotFoundError, NotConfigured))}
     v.update({"pr": pr["number"], "head_sha": pr["head_sha"]})
     args.out.write_text(json.dumps(v, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"#{pr['number']}: {v['decision']}")

@@ -9,6 +9,8 @@ and unit tests of the deterministic gates. Needs PyYAML.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -17,6 +19,8 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import yaml
@@ -27,7 +31,10 @@ sys.path.insert(0, str(ROOT / ".github/scripts/agent"))
 import check_run  # noqa: E402
 import common  # noqa: E402
 import gateway  # noqa: E402
+import issue_check  # noqa: E402
 import llm  # noqa: E402
+import merge_act  # noqa: E402
+import merge_approve  # noqa: E402
 import merge_prefetch  # noqa: E402
 import model_watch  # noqa: E402
 import pr_check  # noqa: E402
@@ -1238,6 +1245,243 @@ class RegexCost(unittest.TestCase):
         self.assertFalse(common.is_attribution("Co-authored-by:" + " " * 300 + "<"))
         self.assertTrue(common.is_attribution("Co-authored-by: Claude <noreply@anthropic.com>"))
         self.assertEqual(publish.defuse("Fixes:  #12"), "Fixes:  `#12`")
+
+
+class SamanThirdPass(unittest.TestCase):
+    """Findings from the third review pass, on 23b7462, of amd/playbooks#1422."""
+
+    @staticmethod
+    def run_main(module, *argv: str) -> int:
+        """Run a script's main() with these arguments, its stdout swallowed."""
+        saved = sys.argv
+        sys.argv = [f"{module.__name__}.py", *argv]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return module.main()
+        finally:
+            sys.argv = saved
+
+    def test_fix_runs_wait_their_turn_instead_of_replacing_each_other(self):
+        # With the default queue (single), a newly queued run cancels the one already waiting.
+        wf = load(ROOT / ".github/workflows/agent-fix.yml")
+        conc = wf["concurrency"]
+        self.assertEqual(conc.get("queue"), "max")
+        self.assertIs(conc["cancel-in-progress"], False)
+        self.assertTrue(conc["group"].startswith("agent-fix${{ (github.event_name == 'issues' && "
+                                                 "github.event.label.name != 'agent-fix')"), conc["group"])
+        self.assertIn("format('-ignored-{0}', github.run_id)", conc["group"])
+        # Runs never overlap, so publishing stays one job that takes the issues in turn.
+        self.assertNotIn("strategy", wf["jobs"]["publish"])
+        for p in WORKFLOWS:   # GitHub rejects queue: max together with cancel-in-progress: true
+            for c in [load(p).get("concurrency")] + [j.get("concurrency") for j in load(p)["jobs"].values()]:
+                if isinstance(c, dict) and c.get("queue") == "max":
+                    self.assertIsNot(c.get("cancel-in-progress"), True, p.name)
+
+    def test_attribution_check_fails_closed_at_250_commits(self):
+        commits = [{"sha": f"{i:040x}", "commit": {"message": "Fix a typo"}} for i in range(250)]
+        with Patched(common__paginate=lambda *a, **k: commits):
+            found = common.attribution_findings(1, "Fixes #1", "Fix a typo")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("newest 250", found[0])
+        with Patched(common__paginate=lambda *a, **k: commits[:249]):
+            self.assertEqual(common.attribution_findings(1, "Fixes #1", "Fix a typo"), [])
+
+    def test_gate_and_merge_step_hold_a_pr_with_250_commits(self):
+        commits = [{"sha": f"{i:040x}", "commit": {"message": "Fix a typo"}} for i in range(250)]
+        pr = {"number": 7, "draft": False, "state": "open", "labels": [], "user": {"login": "w"},
+              "title": "Fix a typo", "body": "Fixes #1", "base": {"ref": "main", "repo": {"full_name": common.REPO}},
+              "head": {"ref": "feature", "sha": "h", "repo": {"full_name": common.REPO}}}
+        with Patched(common__paginate=lambda *a, **k: commits, merge_prefetch__is_writer=lambda u: True,
+                     merge_prefetch__label_events=lambda n: [],
+                     merge_prefetch__removed_by_outsider=lambda events, lab: False,
+                     merge_prefetch__maintainer_changes_requested=lambda n: []):
+            verdict, reason = merge_prefetch.assess(pr)
+        self.assertEqual(verdict, "hold")
+        self.assertIn("did not pass", reason)
+        self.assertIn("newest 250", reason)
+        # The merge step reads the commits again just before it merges.
+        notes = []
+        with tempfile.TemporaryDirectory() as d:
+            decision = Path(d, "decision.json")
+            decision.write_text(json.dumps({"pr": 7, "head_sha": "h", "decision": "merge", "reason": "fine",
+                                            "model": "m"}), encoding="utf-8")
+            with Patched(common__paginate=lambda *a, **k: commits, merge_act__gh=lambda *a, **k: pr,
+                         merge_act__var=lambda name, default="": default,
+                         merge_act__maintainer_changes_requested=lambda n: [],
+                         merge_act__upsert_comment=lambda n, marker, body: notes.append(body)):
+                self.run_main(merge_act, "--decision", str(decision))
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("The AI attribution check did not pass", notes[0])
+
+    def test_checker_endpoint_falls_back_only_to_an_openai_endpoint(self):
+        want = ("AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || (vars.LLM_PROVIDER == 'openai' && "
+                "vars.LLM_BASE_URL) || '' }}")
+        found = [line.strip() for p in WORKFLOWS for line in p.read_text(encoding="utf-8").splitlines()
+                 if line.strip().startswith("AGENT_CHAT_BASE_URL:")]
+        self.assertEqual(len(found), 5, found)
+        self.assertEqual(set(found), {want})
+        saved = os.environ.pop("AGENT_CHAT_BASE_URL", None)
+        try:
+            with Patched(llm__headers=lambda: {}), self.assertRaisesRegex(llm.NotConfigured, "LLM_PROVIDER is openai"):
+                llm.chat("m", [{"role": "user", "content": "x"}], attempts=1)
+            # A value that is not an https:// URL with no spaces is refused before any request and never
+            # repeated: checker errors get posted, and urllib or http.client would quote it.
+            for bad in ("gateway.internal.example/openai", "https://gateway.internal.example /openai",
+                        "https://gateway.internal.example\t/openai"):
+                os.environ["AGENT_CHAT_BASE_URL"] = bad
+                with Patched(llm__headers=lambda: {}), self.assertRaisesRegex(llm.NotConfigured, "https://") as cm:
+                    llm.chat("m", [{"role": "user", "content": "x"}], attempts=1)
+                self.assertNotIn("gateway.internal", str(cm.exception))
+                with Patched(llm__headers=lambda: {}, pr_check__model_for=lambda role: "m"):
+                    v = pr_check.run("security", lambda: "s", "d", pr_check.validate_security)
+                self.assertTrue(v["summary"].startswith("not configured: NotConfigured: "), v["summary"])
+                self.assertNotIn("gateway.internal", v["summary"])
+        finally:
+            os.environ.pop("AGENT_CHAT_BASE_URL", None)
+            if saved is not None:
+                os.environ["AGENT_CHAT_BASE_URL"] = saved
+
+    def test_only_a_settings_problem_is_reported_as_one(self):
+        def raising(exc):
+            def fail(*a, **k):
+                raise exc
+            return fail
+
+        var = models.load()["roles"]["security"]["var"]
+        saved = os.environ.pop(var, None)
+        try:
+            with self.assertRaises(models.Unset) as cm:
+                models.resolve("security")
+        finally:
+            if saved is not None:
+                os.environ[var] = saved
+        self.assertNotIn("<", str(cm.exception))   # GitHub drops unknown HTML tags such as <model>
+        cases = [  # name, what fails, the exception, a settings problem?
+            ("endpoint", "ask_json", llm.NotConfigured("AGENT_CHAT_BASE_URL is not set"), True),
+            ("model variable", "model_for", cm.exception, True),
+            ("prompt file", "ask_json", FileNotFoundError(2, "No such file or directory", "approve-prompt.md"), True),
+            ("gateway outage", "ask_json", RuntimeError("m: HTTP 503: upstream unavailable"), False),
+        ]
+        for name, where, exc, config in cases:
+            kind = type(exc).__name__
+            model_for = raising(exc) if where == "model_for" else (lambda role: "m")
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                # PR check: pr_post posts the summary in the check comment.
+                with Patched(pr_check__model_for=model_for, pr_check__ask_json=raising(exc)):
+                    v = pr_check.run("security", lambda: "s", "d", pr_check.validate_security)
+                self.assertEqual(v["verdict"], "error")
+                self.assertEqual(v["summary"].startswith(f"not configured: {kind}: "), config, v["summary"])
+                # Issue check: publish.py words the issue comment from config_error.
+                issue, outcome, out = Path(d, "issue.json"), Path(d, "outcome.json"), Path(d, "issue-check.json")
+                issue.write_text(json.dumps({"number": 1, "title": "Typo", "body": "A typo in a playbook."}),
+                                 encoding="utf-8")
+                outcome.write_text(json.dumps({"outcome": "decline", "reason": "not a bug"}), encoding="utf-8")
+                with Patched(issue_check__model_for=model_for, issue_check__ask_json=raising(exc)):
+                    self.run_main(issue_check, "--issue", str(issue), "--outcome", str(outcome), "--out", str(out))
+                self.assertIs(json.loads(out.read_text(encoding="utf-8"))["config_error"], config)
+                posted = []
+                with Patched(publish__upsert_comment=lambda n, marker, body: posted.append(body)):
+                    publish.post_issue_check(1, Path(d), dry=False)
+                self.assertEqual(f"The checker is not configured: {kind}: " in posted[0], config, posted[0])
+                self.assertEqual("did not answer" in posted[0], not config, posted[0])
+                self.assertNotIn(".. A maintainer", posted[0])
+                self.assertNotIn("Checked by", posted[0])   # the check did not run
+                self.assertEqual(posted[0].splitlines()[-1], f"{common.ISSUE_CHECK_MARKER} -->")
+                # Final approver: merge_act words the merge note from config_error.
+                pr, decision = Path(d, "pr.json"), Path(d, "decision.json")
+                pr.write_text(json.dumps({"number": 7, "title": "t", "body": "", "author": "w", "is_agent_pr": False,
+                                          "diff_truncated": False, "checks_comment": "", "diff": "",
+                                          "head_sha": "h"}), encoding="utf-8")
+                with Patched(merge_approve__model_for=model_for, merge_approve__ask_json=raising(exc)):
+                    self.run_main(merge_approve, "--pr", str(pr), "--out", str(decision))
+                self.assertIs(json.loads(decision.read_text(encoding="utf-8"))["config_error"], config)
+                notes = []
+                with Patched(merge_act__gh=lambda *a, **k: {"state": "open", "head": {"sha": "h"}, "labels": []},
+                             merge_act__upsert_comment=lambda n, marker, body: notes.append(body)):
+                    self.run_main(merge_act, "--decision", str(decision))
+                self.assertEqual(len(notes), 1, notes)
+                self.assertEqual(f"The final approver is not configured: {kind}: " in notes[0], config, notes[0])
+                self.assertEqual("did not answer" in notes[0], not config, notes[0])
+                self.assertNotIn(".. A maintainer", notes[0])
+        # A check that ran keeps its footer, and the marker stays on the last line.
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "issue-check.json").write_text(json.dumps({"agree": True, "assessment": "Right call.",
+                                                               "model": "m2"}), encoding="utf-8")
+            posted = []
+            with Patched(publish__upsert_comment=lambda n, marker, body: posted.append(body)):
+                publish.post_issue_check(1, Path(d), dry=False)
+        self.assertIn("<sub>Checked by m2, a different model from the fix agent.</sub>", posted[0])
+        self.assertEqual(posted[0].splitlines()[-1], f"{common.ISSUE_CHECK_MARKER} -->")
+
+    def test_endpoint_host_never_reaches_a_comment(self):
+        host = "gateway.internal.example"
+        self.assertEqual(set(gateway.ENDPOINT_VARS), {"AGENT_CHAT_BASE_URL", "AGENT_LLM_BASE_URL", "LLM_BASE_URL"})
+        saved = {k: os.environ.pop(k, None) for k in gateway.ENDPOINT_VARS}
+        try:
+            # Refused before any request: plain http (the key would travel unencrypted), no host name, a user
+            # name or password, a percent-encoded host (urllib decodes it, so redact would miss it), a host that
+            # is not ASCII (DNS and TLS would use its IDNA form, which redact would miss too), a port that is not
+            # a number up to 65535, hidden characters (http.client quotes the host escaped), an address that
+            # does not parse.
+            hidden = ("\u200b", "\x7f", "\u202e", "\ufeff", "\xa0")
+            for bad in (f"http://{host}/openai", "https://", "https:///openai", f"https://user:pw@{host}/openai",
+                        "https://gateway%2Einternal.example/openai", "https://gat\u00e9way.internal.example/openai",
+                        "https://\uff47ateway.internal.example/openai", f"https://{host}:84x3/openai",
+                        f"https://{host}:70000/openai", f"https://[{host}/openai",
+                        *(f"https://{host}{ch}/openai" for ch in hidden)):
+                os.environ["AGENT_CHAT_BASE_URL"] = bad
+                with self.subTest(bad), self.assertRaises(llm.NotConfigured) as cm:
+                    llm.endpoint()
+                self.assertNotIn(host, str(cm.exception))
+            for value, url in (("HTTPS://Gateway.Internal.Example:8443/openai/",
+                                "HTTPS://Gateway.Internal.Example:8443/openai"),
+                               ("https://[::1]/x", "https://[::1]/x"),
+                               (f"  https://{host}/openai  ", f"https://{host}/openai")):
+                os.environ["AGENT_CHAT_BASE_URL"] = value
+                with self.subTest(value):
+                    self.assertEqual(llm.endpoint(), url)
+            # Error text that quotes the host anyway (a certificate for another name, a gateway error
+            # page) loses it, whatever the case, for each endpoint variable.
+            for var in gateway.ENDPOINT_VARS:
+                for k in gateway.ENDPOINT_VARS:
+                    os.environ.pop(k, None)
+                os.environ[var] = f"https://{host}/openai"
+                with self.subTest(var), Patched(gateway__headers=lambda: {}):
+                    text = gateway.redact(f"certificate is not valid for '{host.upper()}', see https://{host}/openai/x")
+                self.assertNotIn(host, text.lower())
+                self.assertIn("[gateway host]", text)
+            # A value without a scheme still names its host, and one pass never garbles a replacement
+            # (the second endpoint's host is a word that "[gateway host]" contains).
+            for k in gateway.ENDPOINT_VARS:
+                os.environ.pop(k, None)
+            os.environ["LLM_BASE_URL"] = f"{host}/v1"
+            with Patched(gateway__headers=lambda: {}):
+                self.assertEqual(gateway.redact(f"not valid for '{host}'"), "not valid for '[gateway host]'")
+            os.environ["AGENT_CHAT_BASE_URL"] = f"https://{host}/openai"
+            os.environ["AGENT_LLM_BASE_URL"] = "https://gateway/anthropic"
+            with Patched(gateway__headers=lambda: {}):
+                self.assertEqual(gateway.redact(f"a https://{host}/openai/x b gateway c"),
+                                 "a [gateway host]/x b [gateway host] c")
+            for k in gateway.ENDPOINT_VARS:
+                os.environ.pop(k, None)
+            os.environ["AGENT_CHAT_BASE_URL"] = f"https://{host}/openai"
+
+            def mismatch(*a, **k):
+                raise urllib.error.URLError(f"[SSL: CERTIFICATE_VERIFY_FAILED] Hostname mismatch, certificate is "
+                                            f"not valid for '{host}'.")
+            with Patched(**{"llm__headers": lambda: {}, "gateway__headers": lambda: {},
+                            "urllib.request__urlopen": mismatch, "time__sleep": lambda s: None,
+                            "pr_check__model_for": lambda role: "m"}):
+                v = pr_check.run("security", lambda: "s", "d", pr_check.validate_security)
+            self.assertEqual(v["verdict"], "error")
+            self.assertIn("[gateway host]", v["summary"])
+            self.assertNotIn(host, v["summary"])
+        finally:
+            for k, val in saved.items():
+                os.environ.pop(k, None)
+                if val is not None:
+                    os.environ[k] = val
+
 
 
 if __name__ == "__main__":

@@ -82,7 +82,8 @@ jobs:
       matrix:
         pr: ${{ fromJSON(needs.gate.outputs.matrix) }}
     env:
-      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || vars.LLM_BASE_URL }}
+      # The translator's LLM_BASE_URL stands in only while it is an OpenAI-format endpoint.
+      AGENT_CHAT_BASE_URL: ${{ vars.AGENT_CHAT_BASE_URL || (vars.LLM_PROVIDER == 'openai' && vars.LLM_BASE_URL) || '' }}
       AGENT_APPROVER_MODEL: ${{ vars.AGENT_APPROVER_MODEL }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL }}
       AGENT_MODEL_FALLBACK: ${{ vars.AGENT_MODEL_FALLBACK }}

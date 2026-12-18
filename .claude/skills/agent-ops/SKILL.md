@@ -41,15 +41,17 @@ header value with `::add-mask::` before anything prints.
 | `AGENT_ISSUE_CHECK_MODEL` | fix, canary, models | Second opinion on declines and questions |
 | `LLM_MODEL`, `LLM_JUDGE_MODEL` | translate-playbooks, canary, models | Translator and its judge |
 | `AGENT_LLM_BASE_URL` | fix, canary, models | Anthropic-style endpoint for Claude Code |
-| `AGENT_CHAT_BASE_URL` | all gateway jobs | OpenAI-compatible endpoint for the checker models |
+| `AGENT_CHAT_BASE_URL` | all gateway jobs | OpenAI-compatible endpoint for the checker models; when unset, `LLM_BASE_URL` stands in only while `LLM_PROVIDER` is `openai` |
 | `AGENT_LLM_USER` | all gateway jobs | Optional `user` header |
 | `CLAUDE_CODE_VERSION` | fix, canary, models | Pins the Claude Code CLI to an exact version; required (the canary fails while it is empty, and an install reporting another version is not used) |
 | `AGENT_AUTOMERGE`, `AGENT_MERGE_METHOD` | agent-merge | `off` stops merges; merge method (default `squash`) |
 | `AGENT_FIX`, `AGENT_PR_CHECKS` | agent-fix, agent-pr | `off` skips the workflow entirely |
 
 Model IDs are the gateway's own, Claude ones dashed (`claude-opus-5-5`, never dotted). Every model
-variable is required: `models.py` stops the job with `Repository variable <VAR> is not set` when one
-is empty (`.github/agent/roles.json` maps each role to its variable). Workflows, prompts and PR text
+variable is required (`.github/agent/roles.json` maps each role to its variable). An empty
+`AGENT_MODEL` stops the fix agent and any empty one fails the canary, both with
+`Repository variable <VAR> is not set`; a checker reports "not configured" in its comment
+instead. Workflows, prompts and PR text
 name the variable, never its value. `AGENT_MODEL` holds the plain dashed ID; only there, a
 trailing `[1m]` would ask Claude Code for the 1M-token context; Claude Code strips it before calling the
 gateway, and `check_run.py` compares without it. Never put `[1m]` on a checker or translation
@@ -92,7 +94,7 @@ gh run watch <run-id> -R amd/playbooks
 
 ```bash
 gh workflow run agent-canary.yml -R amd/playbooks --ref main
-gh run view <run-id> -R amd/playbooks --log | grep -E "install route|model:|reply:|models:|answered as|::error::"
+gh run view <run-id> -R amd/playbooks --log | grep -E "install route|model:|reply:|models:|answered as|::error::|NotConfigured"
 ```
 
 Pass means: `Install Claude Code` printed an `install route:`; `Claude Code answers on the requested
@@ -183,6 +185,30 @@ decision becomes `error` ("did not answer; trying again on the next pass"); the 
 set`, `AGENT_LLM_KEY looks like JSON but does not parse`, or `AGENT_LLM_KEY has no
 Ocp-Apim-Subscription-Key`: fix the secret, not the code.
 
+**Checker endpoint not configured**: when `AGENT_CHAT_BASE_URL` is unset and `LLM_BASE_URL` cannot
+stand in (it does only while `LLM_PROVIDER` is `openai`), or the value is not a plain `https://` URL
+(an ASCII host name, not percent-encoded, and, if any, a port number up to 65535; no user name,
+password, spaces or hidden characters), `llm.py` raises `NotConfigured` before any call. The
+canary's checker probe fails with it, the PR check comment shows "not configured: …", the issue
+check posts "The checker is not configured: …" and the merge note says "The final approver is not
+configured: …". An unset or conflicting checker model variable, or a missing prompt file, is
+reported the same way. A PR check that errors counts toward three tries on the same changes, as any
+error does: after the third, the PR gets `needs-human` and later sweeps skip those changes (a push
+that changes the PR's own files is checked again; an update from main is not). Fix the setting, then
+on each PR whose check comment says "incomplete after N tries" (N is 3 or more), remove
+`needs-human` and re-check:
+`gh workflow run agent-pr.yml -R amd/playbooks --ref main -f pr=<PR> -f force=true`. Leave a
+`needs-human` that someone added on purpose. An issue whose decline or question could not be checked
+gets `needs-human` at once, in place of `agent-declined` or `status::needs-info`, since nothing runs
+the check again by itself: decide it by hand, or once the setting is fixed, remove `needs-human`
+(and an older `agent-declined` or `status::needs-info`, if one is still on it) to hand the issue
+back to the nightly run, or run the fix agent on it now:
+`gh workflow run agent-fix.yml -R amd/playbooks --ref main -f issue=<ISSUE>`, which, like a label
+run, is not stopped by `needs-human`, `agent-declined` or `status::needs-info`. Neither counts as a
+request for a fix. Adding `agent-fix` does (merge condition 5 in `.github/agent/README.md`): on an
+issue with text from someone without write access, a PR from the run it starts could then merge
+automatically, so read the issue first.
+
 **Model mismatch** (`check_run.py`, fix agent and canary). Its `::error::` lines:
 - `requested X but the gateway answered with [...]`: the gateway aliased or fell back. Set
   `AGENT_MODEL` to an ID the gateway serves under that name.
@@ -193,8 +219,11 @@ still fails uploads an empty `patch.diff`, and the issue gets "attempt did not f
 
 **Runner offline**: gateway jobs sit in `queued` while the `ubuntu-latest` jobs finish. Check
 `gh run list -R amd/playbooks --workflow agent-fix.yml --status queued` and the value of
-`AGENT_RUNNER`. Every agent workflow uses `cancel-in-progress: false`,
-so queued runs stack up behind a stuck one; cancel the stale ones.
+`AGENT_RUNNER`. Every agent workflow with a concurrency group uses `cancel-in-progress: false`, so
+a stuck run holds its group. Agent Fix also sets `queue: max`, so up to 100 later runs wait behind
+it; the other groups keep GitHub's default of one waiting run, which a newer run replaces. Runs
+waiting on a group show as `pending` (`--status pending`). Cancel the stuck run, and the stale
+waiting ones.
 
 **Claude Code install**: `install_claude.sh` tries the native installer, then npm, then the Python
 Agent SDK, and logs `install route: ...`. `could not install the Claude Code CLI by any route` means

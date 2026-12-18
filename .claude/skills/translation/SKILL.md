@@ -38,7 +38,7 @@ Jobs:
 
 `auto-translations/README.md` and the header comment of the workflow still say results are direct-pushed (`[skip ci]`). The job steps are what runs: results arrive as a PR from `l10n/translations`.
 
-Settings (repository variables, read in the `translate` job `env:` as `vars.LLM_*` once #1418 is merged; until then the workflow on `main` still reads `secrets.LLM_*`, see "Known failure modes"): `LLM_PROVIDER` (`anthropic` or `openai`), `LLM_BASE_URL`, `LLM_MODEL`, `LLM_JUDGE_MODEL`. Only `LLM_EXTRA_HEADERS` (auth headers as a JSON object) is a secret. `.github/agent/roles.json` maps the `translate` and `translate_judge` roles to `LLM_MODEL` and `LLM_JUDGE_MODEL`. The model choice lives only in those variables, and `agent-models.yml` (`.github/scripts/agent/model_watch.py`) evaluates candidates and requires the judge to differ from the translator. Check the current values with:
+Settings (repository variables, read in the `translate` job `env:` as `vars.LLM_*`; #1418 moved them from secrets): `LLM_PROVIDER` (`anthropic` or `openai`), `LLM_BASE_URL`, `LLM_MODEL`, `LLM_JUDGE_MODEL`. Only `LLM_EXTRA_HEADERS` (auth headers as a JSON object) is a secret. While `AGENT_CHAT_BASE_URL` is unset and `LLM_PROVIDER` is `openai`, the agent checkers send their requests, with the agent key, to `LLM_BASE_URL` too: set `AGENT_CHAT_BASE_URL` before changing either (`.github/agent/README.md`). `.github/agent/roles.json` maps the `translate` and `translate_judge` roles to `LLM_MODEL` and `LLM_JUDGE_MODEL`. The model choice lives only in those variables, and `agent-models.yml` (`.github/scripts/agent/model_watch.py`) evaluates candidates and requires the judge to differ from the translator. Check the current values with:
 
 ```bash
 gh variable list -R amd/playbooks
@@ -165,7 +165,7 @@ The edit procedure is in the playbook-authoring skill (section 7); this is the r
 
 ## Known failure modes
 
-- **Run fails at once with `ERROR: set LLM_BASE_URL and LLM_MODEL`** (#1419, runs 48606711589 and 48622148169): the LLM settings moved from secrets to repository variables while the workflow on `main` still read `secrets.*`. #1418 (open at the time of writing) switches it to `vars.LLM_*`; check whether it has merged before debugging further. If it recurs, compare `gh variable list` with the `env:` block of the `translate` job.
+- **Run fails at once with `ERROR: set LLM_BASE_URL and LLM_MODEL`** (#1419, runs 48606711589 and 48622148169): the LLM settings moved from secrets to repository variables while the workflow on `main` still read `secrets.*`. #1418 switched it to `vars.LLM_*`. If it recurs, compare `gh variable list` with the `env:` block of the `translate` job.
 - **Every run queued, then cancelled; new playbooks never translated** (#1406): `runs-on: translation` named a runner label nobody carried. A job whose label matches no runner queues silently. After any runner change, confirm the run starts (`gh run list --workflow translate-playbooks.yml`).
 - **Detect step dies on a dependencies-only push** (#1260, earlier #1187): `grep -E '^playbooks/(core|supplemental)/[^/]+/'` matches nothing and, under `bash -e -o pipefail`, kills the step before `DEPS=true`. Still unfixed in the workflow. The push step also requires a non-empty playbook list. The nightly run (#1409) or a dispatch with empty `playbook_id` catches the dependency docs up.
 - **Cancelled push runs leave playbooks untranslated** (#1409): `cancel-in-progress` drops the earlier run when two merges land close together. Wait for the nightly run, or dispatch.

@@ -77,7 +77,7 @@ def post_issue_check(n: int, results: Path, dry: bool) -> bool:
     if v.get("error"):
         if v.get("config_error"):
             body = ("### Independent check: did not run\n\nThe checker is not configured: "
-                    f"{neutralize(str(v['error']), 300)}. A maintainer needs to fix the repository settings "
+                    f"{neutralize(str(v['error']), 300).rstrip('.')}. A maintainer needs to fix the repository settings "
                     "(see `.github/agent/README.md`).")
         else:
             body = (f"### Independent check: did not run\n\nThe checker ({model}) did not answer, and this issue "
@@ -89,7 +89,9 @@ def post_issue_check(n: int, results: Path, dry: bool) -> bool:
         head = "disagrees, a maintainer should look" if disagree else "agrees"
         body = (f"### Independent check: {head}\n\n{neutralize(v.get('assessment', ''), 3000)}"
                 + (f"\n\n**Suggested next step:** {neutralize(v.get('recommended', ''), 600)}" if v.get("recommended") else ""))
-    body += f"\n\n<sub>Checked by {model}, a different model from the fix agent.</sub>\n{ISSUE_CHECK_MARKER} -->"
+    if not v.get("error"):
+        body += f"\n\n<sub>Checked by {model}, a different model from the fix agent.</sub>"
+    body += f"\n{ISSUE_CHECK_MARKER} -->"
     if dry:
         log(f"[dry-run] issue check on #{n}:\n{body}")
     else:

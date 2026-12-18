@@ -20,6 +20,7 @@ import secrets
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -33,13 +34,37 @@ PROMPTS = Path(os.environ.get("AGENT_PROMPT_DIR") or ROOT / ".github" / "agent")
 _NONCE = secrets.token_hex(8)
 
 
+class NotConfigured(RuntimeError):
+    """A repository setting the checkers need is missing or malformed (reported as a settings problem)."""
+
+
 def endpoint() -> str:
     """The gateway's OpenAI-compatible endpoint, from a repository variable (no default: the
     repository is public, so the internal host name is not written into it)."""
     url = (os.environ.get("AGENT_CHAT_BASE_URL") or "").strip()
     if not url:
-        raise RuntimeError("AGENT_CHAT_BASE_URL is not set (repository variable AGENT_CHAT_BASE_URL or LLM_BASE_URL)")
+        raise NotConfigured("AGENT_CHAT_BASE_URL is not set: set the repository variable to the gateway's "
+                            "OpenAI-compatible endpoint (LLM_BASE_URL stands in only while LLM_PROVIDER is openai)")
+    if not plain_https(url):
+        # Never repeat the value: urllib and http.client quote a malformed one in their errors, and
+        # checker errors are posted in PR and issue comments.
+        raise NotConfigured("AGENT_CHAT_BASE_URL (or the LLM_BASE_URL it falls back to) must be an https:// URL "
+                            "with a plain ASCII host name (not percent-encoded) and, if any, a port number up "
+                            "to 65535; no user name or password, and no spaces or hidden characters")
     return url.rstrip("/")
+
+
+def plain_https(url: str) -> bool:
+    """An https:// URL with a plain host name (ASCII, not percent-encoded) and, if any, a port number up to
+    65535; no user name or password, and no spaces or hidden characters."""
+    if not url.lower().startswith("https://") or any(ch.isspace() or not ch.isprintable() for ch in url):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, _port = parts.hostname, parts.port  # the port raises ValueError unless it is a number up to 65535
+    except ValueError:  # for example an unclosed [ in the address, or a port such as 84x3
+        return False
+    return bool(host) and parts.netloc.isascii() and "@" not in parts.netloc and "%" not in parts.netloc
 
 
 def same_model(requested: str, answered: str) -> bool:

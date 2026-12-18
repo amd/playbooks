@@ -11,7 +11,8 @@ final approver agent only when ALL of these hold:
     change to either label was not a removal by someone without write access;
   - no writer's latest review on it is "changes requested" (a history too long
     to read whole holds it);
-  - no commit message and not the description carries AI attribution;
+  - no commit message and not the description carries AI attribution (250 or
+    more commits also holds: GitHub lists only a PR's newest 250);
   - the security check passed and the review approved with merge_ok, both on
     the PR's current changes (diff fingerprint);
   - it changes nothing under the maintainer-only paths (the automation, CI,
@@ -308,7 +309,8 @@ def assess(pr: dict) -> tuple[str, str]:
     # Commit messages and the description can change without changing the diff, so read them every pass.
     attributed = attribution_findings(n, pr.get("body"), pr.get("title"))
     if attributed:
-        return "hold", "AI attribution, which this repository does not allow: " + "; ".join(attributed[:3])
+        return "hold", ("the AI attribution check did not pass (this repository does not allow AI attribution): "
+                        + "; ".join(attributed[:3]))
 
     # Pinned to this head: a push between reading the list and reading the files cannot slip in.
     files, complete = pinned_files(pr)
