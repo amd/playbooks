@@ -289,7 +289,7 @@ extra_devices: {}
 extra_install_scripts:
   # CVML validates inference on the Ryzen AI NPU. Install the matched XRT and
   # amdxdna package before the test phase; the driver needs a reboot to become
-  # active. The script pins the bundle version; see ryzenai_npu_xrt_url below.
+  # active. The bundle is ryzenai_npu_xrt_path below.
   cvml:
     - script: "InstallationScripts/ryzenai/linux-npu-xrt.sh"
       reboot_after: true
@@ -431,10 +431,14 @@ provisioning:
   #     e.g. https://<host>/tarball-multi-arch/therock-dist-linux-multiarch-7.14.0rc3.tar.gz
   therock_url: ""
 
-  # Optional Ryzen AI Linux NPU/XRT bundle for the cvml batches. Empty: the
-  # version linux-npu-xrt.sh pins. The ORCHESTRAI_RYZENAI_NPU_XRT_URL secret
-  # overrides it, e.g. to try a newer bundle. Never commit a mirror URL here.
-  ryzenai_npu_xrt_url: ""
+  # Ryzen AI Linux NPU/XRT bundle for the cvml batches, required there. The
+  # ORCHESTRAI_RYZENAI_NPU_XRT_PATH variable names the zip by its path under
+  # the internal Artifactory, e.g.
+  #   RyzenAI/1.9.0/drivers/RAI_1.9_Linux_NPU_XRT.zip
+  # and the ORCHESTRAI_ARTIFACTORY_URL secret holds that Artifactory's base, so
+  # the logs show the version but never the host. The full-URL secret
+  # ORCHESTRAI_RYZENAI_NPU_XRT_URL is still read when the path is not set.
+  ryzenai_npu_xrt_path: ""
 
   linux_install_scripts:
     - script: "InstallationScripts/gfx/linux-therock-tarball.sh"
