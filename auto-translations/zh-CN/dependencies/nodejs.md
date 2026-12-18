@@ -16,9 +16,11 @@ node --version
 npm --version
 ```
 
-> **检查你所用工具支持的版本范围。** nodejs.org 上的当前发行版通常比某个工具所支持的版本范围更新，
-> 安装超出该范围的版本可能会导致原生构建错误或 `EBADPLATFORM` 错误。可以使用
-> [nvm-windows](https://github.com/coreybutler/nvm-windows) 来安装并选择特定版本：
+> **检查你的工具所支持的版本范围。** nodejs.org 上的当前版本往往
+> 比某个工具所支持的版本范围更新，而安装超出该范围的版本可能会因
+> 原生构建或 `EBADPLATFORM` 错误而失败。请使用
+> [nvm-windows](https://github.com/coreybutler/nvm-windows) 来安装并选择特定
+> 版本：
 >
 > ```cmd
 > nvm install 24.10.0
@@ -45,4 +47,4 @@ npm -v # Should print "10.9.4".
 
 <!-- @os:end -->
 
-> **注意**：更多安装选项和平台信息请参阅 [Node.js Downloads](https://nodejs.org/en/download/)。
+> **注意**：有关其他安装选项和平台，请参阅 [Node.js 下载](https://nodejs.org/en/download/)。

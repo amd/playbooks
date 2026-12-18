@@ -24,13 +24,14 @@ on:
     branches: [main]
     paths:
       - 'playbooks/**'
-  # Nightly full zh-CN check. A push run translates only what its own push
+  # Weekly full zh-CN check. A push run translates only what its own push
   # changed, and a newer push cancels it (cancel-in-progress), so a playbook
-  # merged just before another one can be skipped. This run looks at every
+  # merged just before another one can be skipped. This run picks it up within
+  # a week; dispatch the workflow to translate it sooner. It looks at every
   # playbook; files already current in translation_accuracy.json are skipped,
-  # so a night with nothing to do costs a minute.
+  # so a week with nothing to do costs a minute.
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 3 * * 1'   # Mondays at 03:17 UTC
   # On-demand backfill: translate a specific playbook (or all) into chosen locales.
   # This is the only way to translate into locales other than zh-CN.
   workflow_dispatch:
@@ -45,7 +46,7 @@ on:
         default: 'zh-CN'
         type: string
       dry_run:
-        description: 'Translate but do not push or open a PR; the results are uploaded as a run artifact'
+        description: 'Translate but do not push or open a PR; the results are uploaded as a run artifact (always so on a branch other than main)'
         required: false
         default: false
         type: boolean
@@ -56,7 +57,9 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: translate-playbooks-${{ github.ref }}
+  # A dry run gets a group of its own, so checking the runner on main never
+  # cancels a live run there, and a push never cancels the check.
+  group: translate-playbooks-${{ github.ref }}${{ github.event.inputs.dry_run == 'true' && '-dry' || '' }}
   # Newest-wins: a fresh push supersedes an older, still-running translation
   # instead of queuing behind it. Combined with the job timeout below, this
   # stops one hung run from holding the single concurrency slot and silently
@@ -68,6 +71,11 @@ env:
   # PR. A per-run branch opened a new PR on every push, and unreviewed PRs piled up
   # (seven at once, each missing the others' translations).
   L10N_BRANCH: l10n/translations
+  # A dry run translates but pushes nothing and opens no PR or issue; the files
+  # come back as an artifact. A run on a branch other than main is always one:
+  # pushing it would force that branch, its own commits included, onto the
+  # translation PR for main.
+  DRY_RUN: ${{ github.event.inputs.dry_run == 'true' || github.ref != 'refs/heads/main' }}
 
 jobs:
   # `gh` is only on GitHub-hosted runners, so the open-PR lookup runs here and the
@@ -95,9 +103,11 @@ jobs:
     needs: find-pr
     runs-on: ${{ vars.ORCHESTRAI_WAIT_RUNNER }}
     # Bound the job so a hung translate step (e.g. an unresponsive LLM endpoint)
-    # cannot run for hours holding the concurrency slot. On timeout the job
-    # fails, which fires the "Open issue on translation failure" step in the
-    # open-pr job below so the breakage is visible instead of silent.
+    # cannot run for hours holding the concurrency slot. A job that hits this
+    # limit ends as cancelled, not failed, and opens no issue, so the Translate
+    # step has a shorter limit of its own: a step that times out fails the job,
+    # which fires the "Open issue on translation failure" step in the open-pr job
+    # below so the breakage is visible instead of silent.
     timeout-minutes: 120
     # Consumed by the open-pr job (which runs on a GitHub-hosted runner that
     # actually has `gh`). branch/changed tell it whether — and what — to PR.
@@ -160,7 +170,7 @@ jobs:
         id: carry
         # A dry run starts from the dispatched ref alone, so its artifact holds only
         # what this run translated.
-        if: github.event.inputs.dry_run != 'true'
+        if: env.DRY_RUN != 'true'
         shell: bash
         env:
           PR: ${{ needs.find-pr.outputs.pr }}
@@ -209,15 +219,22 @@ jobs:
             # On-demand backfill for one playbook.
             PLAYBOOKS="${{ github.event.inputs.playbook_id }}"
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "schedule" ]; then
-            # Nightly run, or on-demand backfill with no id = ALL playbooks + shared dependencies.
+            # Weekly run, or on-demand backfill with no id = ALL playbooks + shared dependencies.
             PLAYBOOKS=$(find playbooks/core playbooks/supplemental -mindepth 1 -maxdepth 1 -type d 2>/dev/null \
               | sed 's|playbooks/[^/]*/||' | sort -u | tr '\n' ' ')
             DEPS=true
           else
             # push to main: only the playbooks whose files changed...
             CHANGED=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" -- 'playbooks/**' 2>/dev/null || echo "")
-            PLAYBOOKS=$(echo "$CHANGED" | grep -E '^playbooks/(core|supplemental)/[^/]+/' \
+            # grep finds nothing on a push that changed only shared docs; under the
+            # runner's bash -e -o pipefail that would end the step.
+            PLAYBOOKS=$(echo "$CHANGED" | { grep -E '^playbooks/(core|supplemental)/[^/]+/' || true; } \
               | sed 's|playbooks/[^/]*/\([^/]*\)/.*|\1|' | sort -u | tr '\n' ' ')
+            # A playbook the push deleted has nothing left to translate, and the
+            # script would stop on it before translating the others.
+            PLAYBOOKS=$(for id in $PLAYBOOKS; do
+              if [ -d "playbooks/core/$id" ] || [ -d "playbooks/supplemental/$id" ]; then printf '%s ' "$id"; fi
+            done)
             # ...and the shared dependency docs if a doc, or a playbook doc that picks them, changed.
             if echo "$CHANGED" | grep -qE '^playbooks/(dependencies/[^/]+|(core|supplemental)/[^/]+/[^/]+)\.md$'; then DEPS=true; fi
           fi
@@ -229,38 +246,59 @@ jobs:
         id: translate
         if: steps.detect.outputs.playbooks != '' || steps.detect.outputs.deps == 'true'
         shell: bash
+        # Fails the job (and so opens the tracking issue) if the run hangs. The
+        # script itself starts no new task, in the main pass or a retry round,
+        # after 90 minutes (--time-budget-minutes), which leaves time for the work
+        # still running.
+        timeout-minutes: 110
+        env:
+          # Optional repository variable: the most calls to one model in flight at
+          # once (default 30). The script halves its own cap while the endpoint
+          # answers 429/503/529, so set this only if the gateway allows fewer.
+          LLM_MAX_CONCURRENCY: ${{ vars.LLM_MAX_CONCURRENCY }}
         run: |
           set -uo pipefail
           L="${{ steps.locales.outputs.locales }}"
           PB_LIST="${{ steps.detect.outputs.playbooks }}"
           # Space-separated playbook ids from the detect step -> comma-separated CSV.
-          PLAYBOOKS_CSV=$(echo "$PB_LIST" | tr -s ' ' '\n' | grep . | paste -sd, -)
+          PLAYBOOKS_CSV=$(echo "$PB_LIST" | tr -s ' ' '\n' | { grep . || true; } | paste -sd, -)
           NLOC=$(echo "$L" | tr ',' '\n' | grep -c . || true)
           NPB=$(echo "$PB_LIST" | tr -s ' ' '\n' | grep -c . || true)
 
-          # ONE invocation fans out over EVERY (playbook x locale) pair at once
-          # (plus one dependencies task per locale). The script shares each locale's
-          # manifest in-memory under a lock, so cross-playbook concurrency in the
-          # same locale is race-free (see translate_playbook.py). Total wall time is
-          # ~the slowest single file, not the sum over playbooks -- the per-playbook
-          # serial loop is what pushed earlier runs past the 2h job timeout.
-          JOBS=$(( NPB * NLOC + NLOC ))
-          if [ "$JOBS" -lt 1 ]; then JOBS=$NLOC; fi
-          echo "Playbooks: $NPB  Locales: $NLOC  ->  up to $JOBS concurrent tasks."
-
+          # ONE invocation queues EVERY (playbook x locale) pair as a task, plus one
+          # dependencies task per locale when the shared docs are translated. The
+          # script shares each locale's manifest in-memory under a lock, so
+          # cross-playbook concurrency in the same locale is race-free (see
+          # translate_playbook.py). It runs at most LLM_MAX_CONCURRENCY tasks at once
+          # and the rest wait their turn, so locales=all (~900 tasks) goes at the pace
+          # the endpoint allows instead of opening ~900 requests at once. --jobs only
+          # asks for one task per pair.
           DEPS_FLAG=""
-          if [ "${{ steps.detect.outputs.deps }}" = "true" ]; then DEPS_FLAG="--dependencies"; fi
+          NDEP=0
+          if [ "${{ steps.detect.outputs.deps }}" = "true" ]; then DEPS_FLAG="--dependencies"; NDEP=$NLOC; fi
+          JOBS=$(( NPB * NLOC + NDEP ))
+          if [ "$JOBS" -lt 1 ]; then JOBS=$NLOC; fi
+          echo "Playbooks: $NPB  Locales: $NLOC  ->  $JOBS tasks."
 
+          # After 90 minutes no new task starts, in the main pass or a retry round.
+          # The run then ends cleanly and pushes what it translated; the rest stays
+          # out of date, so dispatching again with the same locales continues where
+          # this run stopped.
+          BUDGET="--time-budget-minutes 90"
+
+          # exec: when this step times out or the run is cancelled, the runner
+          # signals only the step's own process. As a child of bash, the script
+          # would keep writing translations while the push step commits them.
           if [ -n "$PLAYBOOKS_CSV" ]; then
-            python .github/scripts/translate_playbook.py --playbooks "$PLAYBOOKS_CSV" $DEPS_FLAG --locales "$L" --jobs "$JOBS"
+            exec python .github/scripts/translate_playbook.py --playbooks "$PLAYBOOKS_CSV" $DEPS_FLAG --locales "$L" --jobs "$JOBS" $BUDGET
           else
             # deps-only change (no playbook dirs touched).
-            python .github/scripts/translate_playbook.py $DEPS_FLAG --locales "$L" --jobs "$JOBS"
+            exec python .github/scripts/translate_playbook.py $DEPS_FLAG --locales "$L" --jobs "$JOBS" $BUDGET
           fi
 
       - name: Collect translations (dry run)
         # Dry run: hand back just the files this run changed, and stop there.
-        if: always() && github.event.inputs.dry_run == 'true' && steps.translate.outcome != 'skipped'
+        if: always() && env.DRY_RUN == 'true' && steps.translate.outcome != 'skipped'
         shell: bash
         run: |
           mkdir -p dry-run
@@ -268,7 +306,7 @@ jobs:
           echo "Files in the artifact:"; (cd dry-run && find . -type f | sort)
 
       - name: Store the dry-run artifact
-        if: always() && github.event.inputs.dry_run == 'true' && steps.translate.outcome != 'skipped'
+        if: always() && env.DRY_RUN == 'true' && steps.translate.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: translations-dry-run
@@ -288,11 +326,18 @@ jobs:
         # conflict-free; the lease makes the push fail instead of dropping a commit
         # pushed to the branch since the carry-over step read it.
         id: push
-        if: always() && steps.carry.outcome == 'success' && steps.detect.outputs.playbooks != '' && github.event.inputs.dry_run != 'true'
+        if: always() && steps.carry.outcome == 'success' && (steps.detect.outputs.playbooks != '' || steps.detect.outputs.deps == 'true') && env.DRY_RUN != 'true'
         shell: bash
         env:
           LEASE: ${{ steps.carry.outputs.lease }}
         run: |
+          # GitHub compares strings without regard to case, so DRY_RUN is 'false'
+          # on a branch named Main too. Only main itself pushes.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::warning::Not pushing: only a run on main pushes translations, and this one ran on $GITHUB_REF."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git config user.name "amd-playbooks-l10n-bot"
           git config user.email "amd-playbooks-l10n-bot@users.noreply.github.com"
           if [ -z "$(git status --porcelain auto-translations)" ]; then
@@ -321,7 +366,7 @@ jobs:
           CHANGED_IDS="${{ steps.detect.outputs.playbooks }}"
           DEPS="${{ steps.detect.outputs.deps }}"
           if [ "$EVENT" = "schedule" ]; then
-            TRIGGER="Nightly check of all playbooks."
+            TRIGGER="Weekly check of all playbooks."
           elif [ "$EVENT" = "workflow_dispatch" ] && [ -z "$DISPATCH_ID" ]; then
             TRIGGER="Manual full backfill of all playbooks."
           elif [ "$EVENT" = "workflow_dispatch" ]; then
@@ -419,7 +464,7 @@ jobs:
             || echo "::warning::Could not add reviewer; PR $PR_URL is open with an @-mention."
 
       - name: Open issue on translation failure
-        if: needs.translate.result == 'failure' && github.event.inputs.dry_run != 'true'
+        if: needs.translate.result == 'failure' && env.DRY_RUN != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -428,7 +473,7 @@ jobs:
           TITLE="Automated translation failed on $(date -u +%Y-%m-%d)"
           # Leading @-mention notifies @bconsolvo even if the assignee/label steps fail.
           BODY="@bconsolvo the Translate Playbooks workflow failed: a playbook translation errored or did not pass the structural validation gate (code fences or @-tags did not match the English source). Run: $RUN_URL"
-          # A failure that repeats every night goes on the open issue instead of a new one.
+          # A failure that repeats on a later run goes on the open issue instead of a new one.
           OPEN=$(gh issue list --repo "${{ github.repository }}" --state open --search 'in:title "Automated translation failed"' \
             --json number --jq '.[0].number // ""') || OPEN=""
           if [ -n "$OPEN" ]; then

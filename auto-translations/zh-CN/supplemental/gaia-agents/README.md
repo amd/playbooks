@@ -16,17 +16,17 @@ SPDX-License-Identifier: MIT
 
 ## 概述
 
-GAIA 智能体是使用本地 LLM 进行推理并调用你定义的工具的 AI 助手——就像可以采取行动的聊天机器人。它们**100% 本地运行**，无需云 API，没有数据离开你的机器，也不需要 API 密钥。
+GAIA 智能体是使用本地 LLM 进行推理并调用你所定义工具的 AI 助手，就像能够采取行动的聊天机器人。它们**100% 在本地**运行，无需云端 API，数据不会离开你的机器，也不需要 API 密钥。
 
-在本教程中，你将构建一个硬件顾问智能体，用于检测你系统的 RAM、GPU 和 NPU，查询本地模型目录，并推荐你的机器可以运行哪些 LLM。这是对 GAIA Agent SDK 的实用入门介绍，可以立即产生有用的成果。
+在本实践指南中，你将构建一个硬件顾问智能体，它会检测你系统的内存、GPU 和 NPU，查询本地模型目录，并推荐你的机器可以运行哪些 LLM。这是一份实用的 GAIA Agent SDK 入门介绍，做出来的成果马上就能派上用场。
 
 ## 你将学到什么
 
-- 如何创建一个带有自定义工具的 GAIA 智能体
+- 如何创建带有自定义工具的 GAIA 智能体
 - 使用 LemonadeClient SDK 查询系统信息和模型目录
-- 特定平台的 GPU/NPU 检测（Windows PowerShell 和 Linux lspci）
-- 基于内存的模型大小计算（70% 规则）
-- 构建用于自然语言硬件查询的交互式 CLI
+- 针对特定平台的 GPU/NPU 检测（Windows PowerShell 和 Linux lspci）
+- 使用 70% 规则，根据内存确定模型大小
+- 构建交互式 CLI，用自然语言查询硬件信息
 
 <!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
@@ -36,12 +36,12 @@ GAIA 智能体是使用本地 LLM 进行推理并调用你定义的工具的 AI 
 
 <!-- @device:halo_box -->
 ## 检查软件更新
-> **注意**：如果未安装 VS Code，你可以通过 Ryzen AI Developer Center 进行安装。
+> **注意**：如果尚未安装 VS Code，你可以通过 Ryzen AI Developer Center 进行安装。
 
 <!-- @require:software-update -->
 <!-- @device:end -->
 
-## 安装软件先决条件
+## 安装软件前置依赖
 
 <!-- @os:windows -->
 <!-- @test:id=python-env-check-windows timeout=30 hidden=True -->
@@ -72,13 +72,13 @@ which python3
 <!-- @require:gaia -->
 <!-- @prereq:lemonade-models-qwen3-coder-30b -->
 
-## 开始使用
+## 快速开始
 
-先运行已完成的智能体，看看你要构建的内容。然后，我们将逐步讲解代码。
+先把完成的智能体运行起来，看看你要构建的是什么。然后，我们会一步一步地讲解代码。
 
 ### 运行预构建示例
 
-本教程包含完整的 [hardware_advisor_agent.py](assets/hardware_advisor_agent.py)。将其下载到你选择的目录，并运行它以查看完成后的智能体的运行效果：
+本实践指南包含完整的 [hardware_advisor_agent.py](assets/hardware_advisor_agent.py)。将它下载到你选择的目录并运行，即可看到完成后的智能体的实际效果：
 
 ```bash
 python hardware_advisor_agent.py
@@ -106,7 +106,7 @@ print("PASS: hardware_advisor_agent.py has valid syntax")
 ```
 <!-- @test:end --> 
 
-**尝试询问：** "What size LLM can I run?"
+**试着问：**“我能运行多大的 LLM？”
 
 **预期输出：**
 
@@ -127,9 +127,9 @@ Agent: Great news! With 32 GB RAM and a 24 GB GPU, you can run:
 - NPU acceleration available for smaller models
 ```
 
-**恭喜** —— 你已经构建了一个智能体！
+**恭喜** - 你已经构建了一个智能体！ 
 
-本教程的剩余部分将解释脚本每个部分的工作原理，以便你从头开始理解它。
+本实践指南的其余部分将讲解脚本各部分的工作原理，让你从零开始理解它。
 <!-- @os:windows -->
 <!-- @test:id=gaia-lemonadeclient-smoke-windows timeout=300 hidden=True setup=activate-venv -->
 ```powershell
@@ -271,17 +271,17 @@ echo "OK: hardware_advisor_agent.py started successfully"
 
 ## 理解架构
 
-硬件顾问智能体结合了三个组件：
+硬件顾问智能体由三个组件组合而成：
 
-- **LemonadeClient SDK** —— 系统信息和模型目录 API
-- **特定平台检测** —— Windows PowerShell / Linux lspci 用于 GPU 信息
-- **内存计算** —— 70% 规则用于安全的模型大小计算
+- **LemonadeClient SDK** — 系统信息和模型目录 API
+- **针对特定平台的检测** — 使用 Windows PowerShell / Linux lspci 获取 GPU 信息
+- **内存计算** — 使用 70% 规则安全地确定模型大小
 
-数据按以下顺序流动：用户查询 → 智能体选择一个工具 → 工具调用 LemonadeClient + 操作系统检测 → 智能体将结果综合为一条推荐。
+数据依次流经这些组件：用户查询 → 智能体选择工具 → 工具调用 LemonadeClient + 操作系统检测 → 智能体将结果综合成一条推荐。
 
 ### LemonadeClient SDK
 
-LemonadeClient 提供了用于系统检测、NPU/GPU 可用性和模型目录查询的统一 API。
+LemonadeClient 提供统一的 API，用于系统检测、NPU/GPU 可用性检查和模型目录查询。
 
 **导入并初始化：**
 
@@ -291,7 +291,7 @@ from gaia.llm.lemonade_client import LemonadeClient
 client = LemonadeClient(keep_alive=True)
 ```
 
-**`get_system_info()`** —— 返回操作系统、CPU、RAM 和设备可用性：
+**`get_system_info()`** — 返回操作系统、CPU、内存和设备可用性：
 
 ```python
 info = client.get_system_info()
@@ -333,7 +333,7 @@ info = client.get_system_info()
 
 <!-- @os:end -->
 
-**`list_models(show_all=True)`** —— 返回完整的模型目录：
+**`list_models(show_all=True)`** — 返回完整的模型目录：
 
 ```python
 response = client.list_models(show_all=True)
@@ -351,7 +351,7 @@ response = client.list_models(show_all=True)
 }
 ```
 
-**`get_model_info(model_id)`** —— 返回特定模型的大小估算：
+**`get_model_info(model_id)`** — 返回指定模型的大小估算值：
 
 ```python
 model_info = client.get_model_info("Qwen3-Coder-30B-A3B-Instruct-GGUF")
@@ -365,9 +365,9 @@ model_info = client.get_model_info("Qwen3-Coder-30B-A3B-Instruct-GGUF")
 }
 ```
 
-### 特定平台 GPU 检测
+### 针对特定平台的 GPU 检测
 
-该智能体使用操作系统原生命令而不是 PyTorch 进行 GPU 检测。这样即使未安装 GPU 驱动程序也能正常工作，可以检测所有 GPU（不仅仅是支持 CUDA 的 GPU），并避免了繁重的库导入。
+智能体使用操作系统原生命令而不是 PyTorch 来检测 GPU。这种方式无需安装 GPU 驱动即可工作，能检测到所有 GPU（而不仅仅是支持 CUDA 的 GPU），并且避免了导入重量级的库。
 
 <!-- @os:windows -->
 
@@ -404,7 +404,7 @@ result = subprocess.run(
 
 ### 70% 内存规则
 
-> **规则：** 模型大小应小于可用 RAM 的 70%，以便为推理操作（KV 缓存、批处理缓冲区、运行时内存峰值）留出 30% 的开销。
+> **规则：**模型大小应小于可用内存的 70%，以便为推理操作（KV 缓存、批处理缓冲区、运行时内存峰值）预留 30% 的余量。
 
 ```
 System: 32 GB RAM
@@ -415,11 +415,11 @@ Max safe model size: 32 x 0.7 = 22.4 GB
 
 ## 逐步编写智能体代码（可选）
 
-你将创建**一个文件**，名为 `hardware_advisor_agent.py`，并逐步添加功能。每一步都建立在前一步的基础上。
+你将创建**一个文件**，名为 `hardware_advisor_agent.py`，并逐步添加功能。每一步都建立在上一步的基础之上。
 
-### 步骤 1：智能体骨架
+### 第 1 步：智能体骨架
 
-从一个最小的智能体结构开始——仅包含类和基本的系统提示词。此时智能体还没有工具。
+从最小的智能体结构开始，只包含类和一个基本的系统提示词。此时智能体还没有任何工具。
 
 ```python
 from gaia import Agent
@@ -446,7 +446,7 @@ if __name__ == "__main__":
     print("Agent created successfully!")
 ```
 
-运行它以验证：
+运行它进行验证：
 
 ```bash
 python hardware_advisor_agent.py
@@ -460,11 +460,11 @@ Agent created successfully!
 
 ---
 
-### 步骤 2：GPU 和硬件检测
+### 第 2 步：GPU 和硬件检测
 
-添加 `_get_gpu_info()` 辅助方法和 `get_hardware_info()` 工具。这会使智能体具有交互性——现在你可以查询它关于系统规格的信息。
+添加 `_get_gpu_info()` 辅助方法和 `get_hardware_info()` 工具。这样智能体就具备了交互能力，你现在可以向它查询系统配置了。
 
-**更新文件顶部的导入：**
+**更新**文件顶部的**导入语句**：
 
 ```python
 from typing import Any, Dict
@@ -473,7 +473,7 @@ from gaia import Agent, tool
 from gaia.llm.lemonade_client import LemonadeClient
 ```
 
-**在 `_get_system_prompt()` 方法之后添加 `_get_gpu_info()` 辅助方法：**
+在 `_get_system_prompt()` 方法之后**添加 `_get_gpu_info()` 辅助方法**：
 
 ```python
 def _get_gpu_info(self) -> Dict[str, Any]:
@@ -560,7 +560,7 @@ def _get_gpu_info(self) -> Dict[str, Any]:
     return {"name": "Not detected", "memory_mb": 0}
 ```
 
-**将 `_register_tools()` 方法替换**为 `get_hardware_info` 工具：
+用 `get_hardware_info` 工具**替换 `_register_tools()` 方法**：
 
 ```python
 def _register_tools(self):
@@ -636,13 +636,13 @@ if __name__ == "__main__":
             break
 ```
 
-运行并尝试询问"Show me my system specs"：
+运行并试着问“显示我的系统配置”：
 
 ```bash
 python hardware_advisor_agent.py
 ```
 
-**输出示例：**
+**示例输出：**
 
 ```
 You: Show me my system specs
@@ -655,9 +655,9 @@ Agent: Your system has excellent specs for running LLMs locally!
 
 ---
 
-### 步骤 3：模型目录
+### 第 3 步：模型目录
 
-在 `_register_tools()` 内部、`get_hardware_info` 函数之后，添加 `list_available_models()` 工具。现在智能体可以告诉你有哪些可用的模型。
+在 `_register_tools()` 内部、`get_hardware_info` 函数之后，添加 `list_available_models()` 工具。现在智能体可以告诉你有哪些模型可用了。
 
 ```python
     @tool(atomic=True)
@@ -699,13 +699,13 @@ Agent: Your system has excellent specs for running LLMs locally!
             }
 ```
 
-运行并尝试询问"What models are available?"：
+运行并试着问“有哪些可用的模型？”：
 
 ```bash
 python hardware_advisor_agent.py
 ```
 
-**输出示例：**
+**示例输出：**
 
 ```
 You: What models are available?
@@ -718,9 +718,9 @@ Agent: I found 15 models in the catalog:
 
 ---
 
-### 步骤 4：智能推荐
+### 第 4 步：智能推荐
 
-在 `_register_tools()` 内部、`list_available_models` 之后，添加 `recommend_models()` 工具。智能体现在可以使用 70% 规则计算哪些模型适合你系统的内存。
+在 `_register_tools()` 内部、`list_available_models` 之后，添加 `recommend_models()` 工具。现在智能体可以使用 70% 规则计算哪些模型能装进你系统的内存。
 
 ```python
     @tool(atomic=True)
@@ -779,13 +779,13 @@ Agent: I found 15 models in the catalog:
             }
 ```
 
-运行并尝试询问"What size LLM can I run?"：
+运行并试着问“我能运行多大的 LLM？”：
 
 ```bash
 python hardware_advisor_agent.py
 ```
 
-**输出示例：**
+**示例输出：**
 
 ```
 You: What size LLM can I run?
@@ -799,11 +799,11 @@ Top recommendations:
 
 ---
 
-### 步骤 5：生产级 CLI
+### 第 5 步：生产级 CLI
 
-将简单的 `__main__` 代码块替换为一个精致的交互式 CLI。这会添加一个横幅、退出命令和更好的错误处理。
+用一个完善的交互式 CLI 替换简单的 `__main__` 代码块。这会添加横幅、退出命令和更好的错误处理。
 
-**将整个 `if __name__ == "__main__":` 代码块替换**为：
+将**整个 `if __name__ == "__main__":` 代码块替换**为：
 
 ```python
 def main():
@@ -853,31 +853,32 @@ if __name__ == "__main__":
 ```
 
 ---
+
 ### 最终验证
 
-现在，你的 `hardware_advisor_agent.py` 应包含以下所有组件：
+你的 `hardware_advisor_agent.py` 现在应该包含以下所有组件：
 
 - [x] 导入：`from typing import Any, Dict` 和 `from gaia import Agent, tool`
-- [x] 带有 `__init__` 和系统提示词的 `HardwareAdvisorAgent` 类
+- [x] `HardwareAdvisorAgent` 类，包含 `__init__` 和系统提示词
 - [x] `_get_gpu_info()` 辅助函数（Windows PowerShell + Linux lspci）
-- [x] 包含 GPU、NPU 和 OS 字段的 `get_hardware_info()` 工具
-- [x] 带有标签和容量增强的 `list_available_models()` 工具
-- [x] 带有 70% 规则、fits_in_ram、fits_in_gpu 的 `recommend_models()` 工具
-- [x] 带有交互式 CLI 的 `main()` 函数
+- [x] `get_hardware_info()` 工具，包含 GPU、NPU 和操作系统字段
+- [x] `list_available_models()` 工具，包含标签和大小信息补充
+- [x] `recommend_models()` 工具，包含 70% 规则、fits_in_ram、fits_in_gpu
+- [x] `main()` 函数，带交互式 CLI
 
-**测试以下查询以确认一切正常：**
+**测试以下查询，确认一切正常：**
 
-- "What size LLM can I run?"
-- "Show me my system specs"
-- "What models are available?"
-- "Can I run a 30B model?"
+- “我能运行多大的 LLM？”
+- “显示我的系统配置”
+- “有哪些可用的模型？”
+- “我能运行 30B 的模型吗？”
 
-> **提示**：完整实现可在 [hardware_advisor_agent.py](assets/hardware_advisor_agent.py) 中找到。
+> **提示**：完整实现见 [hardware_advisor_agent.py](assets/hardware_advisor_agent.py)。
 
 ## 后续步骤
 
-- **探索 LemonadeClient API** — 在 [LemonadeClient SDK 文档](https://amd-gaia.ai/sdk/lemonade-client) 中发现更多系统和模型管理功能
-- **添加语音交互** — 集成 Whisper ASR 和 Kokoro TTS，让用户可以通过语音询问硬件问题。参见 [Talk 指南](https://amd-gaia.ai/guides/talk)
-- **添加 MCP 支持** — 将硬件顾问暴露为 MCP 服务器，以便其他工具可以查询它。参见 [MCP 指南](https://amd-gaia.ai/sdk/infrastructure/mcp)
-- **扩展推荐引擎** — 考虑 GPU 显存以进行层卸载，或添加基准测试以估算每秒处理的词元数
-- **构建多智能体系统** — 使用 [Routing Agent](https://amd-gaia.ai/guides/routing) 将硬件顾问与代码智能体或聊天智能体结合起来
+- **探索 LemonadeClient API** — 在 [LemonadeClient SDK 文档](https://amd-gaia.ai/sdk/lemonade-client)中了解更多系统和模型管理功能
+- **添加语音交互** — 集成 Whisper ASR 和 Kokoro TTS，让用户通过语音提出硬件问题。参见 [Talk 指南](https://amd-gaia.ai/guides/talk)
+- **添加 MCP 支持** — 将硬件顾问公开为 MCP 服务器，以便其他工具对其进行查询。参见 [MCP 指南](https://amd-gaia.ai/sdk/infrastructure/mcp)
+- **扩展推荐引擎** — 将 GPU VRAM 纳入考量以实现层卸载，或添加基准测试来估算每秒 token 数
+- **构建多智能体系统** — 使用[路由智能体](https://amd-gaia.ai/guides/routing)将硬件顾问与代码智能体或聊天智能体组合起来

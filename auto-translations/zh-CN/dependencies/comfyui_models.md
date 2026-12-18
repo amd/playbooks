@@ -7,15 +7,15 @@ SPDX-License-Identifier: MIT
 ### ComfyUI 模型
 
 <!-- @device:halo_box -->
-> **注意：** 如果模型在 ComfyUI 中已经可用，可以跳过本节。否则，请按照以下步骤下载它们。
+> **注意：** 如果这些模型已在 ComfyUI 中可用，你可以跳过本节。否则，请按照以下步骤下载它们。
 <!-- @device:end -->
 
-如果你之前删除了预先下载的 ComfyUI 模型，或者想首次下载这些模型，只需在系统提示检测到缺失模型时，点击每个模型旁的 `Download` 按钮即可。
+如果你之前删除了预先下载的 ComfyUI 模型，或者想要首次下载这些模型，只需在系统提示检测到缺失模型时，点击每个模型上的 `Download` 按钮即可。
 你可能需要手动将模型文件放置到正确的位置。
 
 <!-- @device:halo_box -->
 <!-- @os:linux -->
-> **注意：** 在 AMD Ryzen™ AI Halo 上，ComfyUI 在预构建容器中运行。请将手动下载的任何模型文件放置到 `~/.local/share/ComfyUI/models`（放入对应的 `diffusion_models`、`text_encoders` 或 `vae` 子文件夹中），以便容器化的 ComfyUI 能够找到它们。
+> **注意：** 在 AMD Ryzen™ AI Halo 上，ComfyUI 在预构建的容器中运行。请将所有手动下载的模型文件放置在 `~/.local/share/ComfyUI/models` 下（放入对应的 `diffusion_models`、`text_encoders` 或 `vae` 子文件夹中），以便容器化的 ComfyUI 能够找到它们。
 <!-- @os:end -->
 <!-- @device:end -->
 

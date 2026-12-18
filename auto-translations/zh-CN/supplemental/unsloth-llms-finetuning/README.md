@@ -16,11 +16,11 @@ SPDX-License-Identifier: MIT
 
 ## 概述
 
-此手册展示了如何在 AMD 硬件上使用 Unsloth 对语言模型进行本地微调。
+本操作手册介绍如何在 AMD 硬件上使用 Unsloth 在本地微调语言模型。
 
-它使用了一个简短的有监督微调（SFT）示例，在 `unsloth/gemma-4-E4B-it` 上应用 LoRA 适配器，并使用 `mlabonne/FineTome-100k` 数据集的一个子集。目标是为你提供一个简单的端到端工作流程，涵盖设置、训练、推理和保存微调结果。
+它使用一个简短的监督微调（SFT）示例，在 `unsloth/gemma-4-E4B-it` 上搭配 LoRA 适配器，并使用 `mlabonne/FineTome-100k` 数据集的一个子集。目标是为你提供一个简单的端到端工作流，涵盖环境设置、训练、推理以及保存微调结果。
 
-此示例设计得实用且易于修改，因此你可以将其作为自己的数据集和模型的起点。
+该示例的设计注重实用且易于修改，因此你可以将其作为起点，用于你自己的数据集和模型。
 
 ## 你将学到什么
 
@@ -29,32 +29,32 @@ SPDX-License-Identifier: MIT
 - 如何将微调结果保存到本地存储
 
 <!-- @device:halo,grgh,stx,krk -->
-> **注意：** 本手册中的微调技术至少需要 **64 GB 系统内存**，其中至少 **24 GB 可供 GPU 使用**（这 24 GB 是 64 GB 中的一部分，而非额外增加）。
+> **注意：**本操作手册中的微调技术至少需要 **64 GB 系统内存**，其中至少 **24 GB 可供 GPU 使用**（这 24 GB 包含在 64 GB 之内，而不是额外的）。
 <!-- @device:end -->
 
 
 <!-- @device:rx7900xt,rx9070xt,r9700 -->
 <!-- @os:windows -->
-> **注意：** 本手册中的微调技术至少需要 **24 GB 的 GPU 总内存**和 **32 GB 系统内存**。
-> - 在 Windows 上，GPU 总内存由显卡的专用显存与共享 GPU 内存（从系统内存借用）组合而成。
-> - 因此，专用显存不足 24 GB 的显卡仍可通过借用共享 GPU 内存来弥补差额，从而运行本手册。
+> **注意：**本操作手册中的微调技术至少需要 **24 GB 的 GPU 总内存**和 **32 GB 系统内存**。
+> - 在 Windows 上，GPU 总内存由显卡的专用显存与共享 GPU 内存（从系统内存借用）共同组成。
+> - 因此，专用显存不足 24 GB 的显卡仍然可以通过使用共享 GPU 内存补足差额来运行本操作手册。
 <!-- @os:end -->
 
 <!-- @os:linux -->
-> **注意：** 本手册中的微调技术需要一块至少具有 **16 GB 专用 GPU 内存**和 **32 GB 系统内存**的显卡。
+> **注意：**本操作手册中的微调技术需要一块至少具有 **16 GB 专用 GPU 内存**的显卡和 **32 GB 系统内存**。
 > - 在 Linux 上，训练在显卡的专用显存中运行。
-> - 当显存耗尽时，不会回退到共享 GPU 内存（系统内存）。
-> - Unsloth 会自行将模型的一部分移至系统内存，这正是训练能够在 16 GB 内完成的原因。
+> - 当显存耗尽时，它不会回退到共享 GPU 内存（系统内存）。
+> - Unsloth 会自行将模型的一部分移至系统内存，正因如此，训练才能在 16 GB 内完成。
 <!-- @os:end -->
 <!-- @device:end -->
 
 ## 为什么选择 Unsloth？
 
-与标准设置相比，Unsloth 通过降低内存占用和加快训练速度，使 LLM 微调在本地硬件上运行更加容易。
+与标准设置相比，Unsloth 通过降低内存占用并加快训练速度，使 LLM 微调更容易在本地硬件上运行。
 
-在本手册中，我们将 Unsloth 与基于 **LoRA 的 SFT** 结合使用。这意味着基础模型大部分保持冻结状态，而只训练一组规模小得多的适配器权重。这非常适合本地开发，因为它比完整微调更轻量，迭代速度也更快。
+在本操作手册中，我们将 Unsloth 与**基于 LoRA 的 SFT** 结合使用。这意味着基础模型大部分保持冻结，只训练一组小得多的适配器权重。这非常适合本地开发，因为它比全量微调更轻量，迭代速度也更快。
 
-Unsloth 还支持其他训练方法，包括 QLoRA 和强化学习工作流程。本手册首先聚焦于最简单的路径：一个用户可以运行、理解和扩展的小型 LoRA 微调示例。
+Unsloth 还支持其他训练方法，包括 QLoRA 和强化学习工作流。本操作手册首先聚焦于最简单的路径：一个用户可以运行、理解并扩展的小型 LoRA 微调示例。
 
 <!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
@@ -64,12 +64,12 @@ Unsloth 还支持其他训练方法，包括 QLoRA 和强化学习工作流程�
 
 <!-- @device:halo_box -->
 ## 检查软件更新
-> **注意**：如果未安装 VS Code，可以通过 Ryzen AI Developer Center 进行安装。
+> **注意**：如果尚未安装 VS Code，你可以通过 Ryzen AI Developer Center 进行安装。
 
 <!-- @require:software-update -->
 <!-- @device:end -->
 
-## 安装软件先决条件
+## 安装软件前置依赖
 
 <!-- @prereq:hf-models-gemma-4-e4b-it,hf-datasets-finetome-100k -->
 
@@ -77,7 +77,7 @@ Unsloth 还支持其他训练方法，包括 QLoRA 和强化学习工作流程�
 
 <!-- @os:linux -->
 <!-- @device:halo_box -->
-打开终端并创建一个已预装 AMD ROCm™ 软件和 PyTorch 的 venv：
+打开终端，创建一个已预装 AMD ROCm™ 软件和 PyTorch 的 venv：
 <!-- @test:id=create-venv timeout=300 -->
 ```bash
 sudo apt update
@@ -89,7 +89,7 @@ source unsloth-env/bin/activate
 <!-- @device:end -->
 
 <!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
-**为你的用户授予 GPU 设备访问权限**（需要注销并重新登录才能生效）：
+**授予你的用户访问 GPU 设备的权限**（需要注销并重新登录才能生效）：
 
 ```bash
 sudo usermod -aG render,video $LOGNAME
@@ -109,10 +109,10 @@ source unsloth-env/bin/activate
 <!-- @os:end -->
 
 <!-- @os:windows -->
-> **注意：** Windows 需要 Python 3.13。
+> **注意：**Windows 需要 Python 3.13。
 
 <!-- @device:halo_box -->
-打开一个 PowerShell 终端并创建虚拟环境：
+打开 PowerShell 终端并创建虚拟环境：
 <!-- @test:id=create-venv timeout=120 -->
 ```powershell
 python -m venv unsloth-env --system-site-packages
@@ -123,7 +123,7 @@ python -m venv unsloth-env --system-site-packages
 <!-- @device:end -->
 
 <!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
-打开一个 PowerShell 终端并创建虚拟环境：
+打开 PowerShell 终端并创建虚拟环境：
 <!-- @test:id=create-venv timeout=120 -->
 ```powershell
 python -m venv unsloth-env
@@ -134,10 +134,10 @@ python -m venv unsloth-env
 <!-- @device:end -->
 <!-- @os:end -->
 
-### 安装基本依赖项
+### 安装基础依赖
 <!-- @require:driver -->
 
-> **重要提示：** Unsloth 尚不支持 ROCm 10 附带的 PyTorch 2.13 构建版本。对于本手册，请使用以下命令安装 **ROCm 7.14 配合 PyTorch 2.12**。请勿使用 ROCm 10 / PyTorch 2.13 软件包。
+> **重要提示：**Unsloth 尚不支持 ROCm 10 附带的 PyTorch 2.13 版本。对于本操作手册，请使用下面的命令安装 **ROCm 7.14 与 PyTorch 2.12**。请勿使用 ROCm 10 / PyTorch 2.13 软件包。
 
 在已创建的虚拟环境中**安装支持 AMD ROCm™ 软件的 PyTorch**：
 
@@ -181,7 +181,7 @@ python -m pip install --index-url https://repo.amd.com/rocm/whl-multi-arch/ "tor
 <!-- @test:end -->
 <!-- @device:end -->
 
-有关其他设备，请参阅 [ROCm 7.14 文档](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html)获取完整说明。
+对于其他设备，请参阅 [ROCm 7.14 文档](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html)以获取完整说明。
 
 <!-- @test:id=verify-torch-env timeout=300 hidden=True setup=activate-venv -->
 ```python
@@ -199,7 +199,7 @@ print("PASS: ROCm-enabled PyTorch is visible")
 ```
 <!-- @test:end -->
 
-### 其他依赖项
+### 其他依赖
 
 <!-- @os:linux -->
 <!-- @test:id=install-deps timeout=600 setup=activate-venv -->
@@ -217,10 +217,10 @@ pip install "unsloth[amd] @ git+https://github.com/unslothai/unsloth.git" triton
 <!-- @test:end -->
 <!-- @os:end -->
 
-> **注意：** 在导入过程中，Unsloth 可能会探测可选的 `bitsandbytes` 加速路径。在某些 ROCm 版本上，你可能会看到类似 `bitsandbytes library load error: Configured ROCm binary not found` 的消息。本手册使用标准的 LoRA 微调，并设置 `optim="adamw_torch"`，因此我们不依赖 `bitsandbytes` 优化器或 4-bit QLoRA。可以安全忽略此消息。
+> **注意：**在导入过程中，Unsloth 可能会探测可选的 `bitsandbytes` 加速路径。在某些 ROCm 版本上，你可能会看到类似 `bitsandbytes library load error: Configured ROCm binary not found` 的消息。本操作手册使用标准的 LoRA 微调并设置 `optim="adamw_torch"`，因此我们不依赖 `bitsandbytes` 优化器或 4 位 QLoRA。此消息可以放心忽略。
 
 <!-- @os:windows -->
-> **注意：** 在 Windows ROCm 上，Unsloth 启动时会打印若干警告——请参阅下方的[已知警告](#known-warnings)。这些警告均可安全忽略；训练能够正常运行。
+> **注意：**在 Windows ROCm 上，Unsloth 会在启动时打印若干警告——请参阅下方的[已知警告](#known-warnings)。这些警告都可以放心忽略，训练可以正常进行。
 <!-- @os:end -->
 
 <!-- @test:id=verify-imports timeout=120 hidden=True setup=activate-venv -->
@@ -245,7 +245,7 @@ print("PASS: All required imports succeeded")
 
 ## 下载 Unsloth 微调脚本
 
-本手册在此提供了一个简洁的端到端脚本，而非手动执行每个步骤：[test_unsloth.py](assets/test_unsloth.py)。
+本操作手册无需你手动执行每个步骤，而是在此提供了一个简洁的端到端脚本：[test_unsloth.py](assets/test_unsloth.py)。
 
 运行以下代码来执行该脚本：
 
@@ -280,20 +280,21 @@ python test_unsloth_ci.py
 ```
 <!-- @test:end -->
 
-手册的其余部分将按概念逐步讲解脚本的每个主要步骤。
+本操作手册的其余部分将从概念上逐一讲解该脚本的每个主要步骤。 
 
 ## 工作原理
 
 test_unsloth.py 脚本执行以下步骤：
 * **加载模型**：使用 FastModel 加载 unsloth/gemma-4-E4B-it。
-* **准备数据**：对数据集（例如 FineTome-100k）进行标准化处理，并应用 Gemma-4 聊天模板。
+* **准备数据**：对数据集（例如 FineTome-100k）进行标准化，并应用 Gemma-4 聊天模板。
 * **应用 LoRA**：为语言、注意力和 MLP 模块添加适配器，以实现高效训练。
-* **训练**：使用 SFTTrainer 并采用仅响应损失掩码。
-* **推理**：运行快速生成测试以验证性能。
+* **训练**：使用 SFTTrainer，并采用仅针对回复部分计算损失的掩码方式。
+* **推理**：运行一次快速生成测试以验证效果。
 * **保存**：将 LoRA 适配器导出到本地。
+
 ## 关键配置
 
-你可以修改以下常量来自定义运行:
+你可以修改以下常量来自定义运行：
 
 ```python
 MODEL_NAME = "unsloth/gemma-4-E4B-it"
@@ -302,38 +303,38 @@ DATASET_NAME = "mlabonne/FineTome-100k"
 OUTPUT_DIR = "gemma_4_lora"
 ```
 
-Unsloth 欢迎消息以及加载模型权重时输出的示例:
+加载模型权重时 Unsloth 欢迎信息和输出的示例：
 
-![alt text](assets/welcome.png)
+![替代文本](assets/welcome.png)
 
 ## 准备数据集
 
-我们使用以下数据集的一个子集:
+我们使用以下数据集的子集：
 ```text
 mlabonne/FineTome-100k
 ```
-该数据集会:
-* 转换为聊天格式
+该数据集： 
+* 已转换为聊天格式
 * 使用 Gemma-4 聊天模板进行处理
-* 清理以移除重复的 BOS 令牌
+* 已清理以移除重复的 BOS token
 
 ## 训练模型
 
-该脚本运行一个简短的训练演示,参数如下:
+脚本会运行一个简短的训练演示，参数如下：
 - 约 50 步
-- 较小的批量大小
+- 小批量大小
 - 梯度累积
 
-在训练过程中,你会看到类似下面的日志:
+训练期间，你会看到如下日志：
 
-![alt text](assets/training.png)
+![替代文本](assets/training.png)
 
 
 ## 保存与部署
 
-### 本地保存(LoRA)
+### 本地保存（LoRA）
 
-该脚本会自动将 LoRA 适配器保存到 OUTPUT_DIR 中。
+脚本会自动将 LoRA 适配器保存到 OUTPUT_DIR。
 ```python
 model.save_pretrained("gemma_4_lora")  
 tokenizer.save_pretrained("gemma_4_lora")
@@ -372,14 +373,14 @@ print(f"Found adapter weights: {adapter_weights}")
 ```
 <!-- @test:end -->
 
-### 保存合并后的模型(用于 vLLM)
+### 保存合并后的模型（用于 vLLM） 
 
 <!-- @os:windows -->
-> **注意:** vLLM 不支持 Windows。要在 Windows 上部署你微调后的模型,请使用 llama.cpp(参见下文 [导出 GGUF](#export-gguf-for-llamacpp)),或将合并后的模型转移到运行 vLLM 的 Linux 机器上。
+> **注意：** vLLM 不支持 Windows。要在 Windows 上部署微调后的模型，请使用 llama.cpp（参见下方的[导出 GGUF](#export-gguf-for-llamacpp)），或将合并后的模型传输到运行 vLLM 的 Linux 机器上。
 <!-- @os:end -->
 
 <!-- @os:linux -->
-要使用 vLLM 进行部署,需要将适配器合并为一个完整的模型:
+要使用 vLLM 部署，请将适配器合并为完整模型：
 ```python
 model.save_pretrained_merged("gemma-4-finetune", tokenizer)
 ```
@@ -417,9 +418,9 @@ print("PASS: Merged model output looks correct")
 ```
 <!-- @test:end -->
 
-### 导出 GGUF(用于 llama.cpp)
+### 导出 GGUF（用于 llama.cpp）
 
-直接转换为 GGUF 以便进行本地推理:
+直接转换为 GGUF 以进行本地推理：
 ```python
 model.save_pretrained_gguf("gemma_4_finetune", tokenizer, quantization_method="Q8_0")
 ```
@@ -427,28 +428,28 @@ model.save_pretrained_gguf("gemma_4_finetune", tokenizer, quantization_method="Q
 <!-- @os:windows -->
 ## 已知警告
 
-以下警告是 Unsloth 在 Windows ROCm 上启动时打印的,均可安全忽略:
+以下警告由 Unsloth 在 Windows ROCm 上启动时输出，均可安全忽略：
 
-| 警告 | 原因 | 是否可安全忽略? |
+| 警告 | 原因 | 是否可以安全忽略？ |
 |---|---|---|
-| `bitsandbytes library load error` | bitsandbytes 没有 Windows ROCm 构建版本 | 是 — 本实践指南使用的是 `adamw_torch`,而非 bnb |
+| `bitsandbytes library load error` | bitsandbytes 没有 Windows ROCm 构建版本 | 是 — 本教程使用的是 `adamw_torch`，而非 bnb |
 | `No ROCm platform found for torch.distributed` | Windows 上的 ROCm 不支持分布式训练 | 是 — 单 GPU 训练不受影响 |
-| `Unsloth: WARNING! You are using an unsupported platform` | Unsloth 会标记非 Linux 构建版本 | 是 — Windows ROCm 支持单 GPU SFT |
-| `triton is not available` | Triton 没有 Windows 版本 | 是 — Unsloth 会回退使用 PyTorch 内核 |
+| `Unsloth: WARNING! You are using an unsupported platform` | Unsloth 会对非 Linux 构建版本发出提示 | 是 — Windows ROCm 可用于单 GPU SFT |
+| `triton is not available` | Triton 没有 Windows 构建版本 | 是 — Unsloth 会回退到 PyTorch 内核 |
 
-尽管存在这些警告,训练仍会正常进行。
+尽管存在这些警告，训练仍会正常进行。
 <!-- @os:end -->
 
 ## 后续步骤
-- 试试 [Unsloth Studio](https://unsloth.ai/docs/new/studio),这是一个直观的 Unsloth 图形界面
+- 试用 [Unsloth Studio](https://unsloth.ai/docs/new/studio)，这是一款直观的 Unsloth 图形界面
 - 在你自己的特定数据集上进行训练
 - 尝试使用不同的超参数进行微调
 - 使用 vLLM 或 llama.cpp 进行部署
-- 尝试使用 QLoRA 以实现更低内存占用的配置
+- 尝试使用 QLoRA 以获得更低内存占用的配置
 
 ## 资源
 
-以下是一些了解 Unsloth 和微调相关知识的额外资源:
+以下是一些额外资源，可帮助你进一步了解 Unsloth 和微调：
 
 * [Unsloth 文档](https://docs.unsloth.ai)
 
