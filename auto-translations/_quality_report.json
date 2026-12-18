@@ -170,7 +170,7 @@
     },
     "zh-CN": {
       "files_scored": 89,
-      "mean": 96.0,
+      "mean": 96.1,
       "min": 86,
       "judge_model": "GPT-6.2-Astra"
     },

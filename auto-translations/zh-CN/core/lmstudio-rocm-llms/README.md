@@ -204,6 +204,7 @@ curl -s http://127.0.0.1:1234/v1/models
 | /v1/chat/completions | POST |	[聊天补全](https://lmstudio.ai/docs/developer/openai-compat/chat-completions) |
 | /v1/embeddings | POST | [嵌入](https://lmstudio.ai/docs/developer/openai-compat/embeddings) |
 | /v1/completions | POST | [补全](https://lmstudio.ai/docs/developer/openai-compat/completions) |
+
 #### 示例：Ping 你的端点
 刚刚创建了 OpenAI 兼容端点，接下来看看如何将其集成到 Python 开发环境（例如 VSCode）中，并将你的系统用作本地 API 提供方。 
 

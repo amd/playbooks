@@ -107,6 +107,7 @@ docker run hello-world
 强化学习（RL）是一种机器学习方法，其中智能体在环境中采取动作，并利用反馈来改进长期行为。与监督学习不同，这个机器人不会被告知每个状态下正确的 14 关节动作。它获得奖励，并通过试错学会更好的动作序列。
 
 ![强化学习循环：MuJoCo 向策略发出观测，策略返回动作，环境返回奖励和下一个状态，直到机器人摔倒或回合超时](assets/rl-loop.png)
+
 #### 为什么要在仿真中用 RL 训练机器人？
 
 - 关节之间强耦合。一个动作会持续影响后续状态。
@@ -188,6 +189,7 @@ PPO 并不是简单地选择奖励最大的动作。它循环执行：采样、�
 这些参数共同影响更新稳定性、探索和计算量。不要在一次实验中同时改动其中多项。
 
 </details>
+
 #### 一次迭代做了什么
 
 1. 每个并行环境用当前策略运行 **24 个控制步**。
@@ -316,6 +318,7 @@ python3 check_rocm.py
 <!-- @test:end -->
 
 预期结果：表格显示 ROCm / HIP 版本以及至少一个 GPU 名称。如果 HIP 不可用，说明启动容器时没有带上 `/dev/kfd` 和 `/dev/dri`。
+
 ### 准备工作区
 
 [`prepare_workspace.py`](assets/prepare_workspace.py) 会检出两个固定版本的仓库，并将 UniLab、MicroDuck 任务和绘图软件包安装到容器的 ROCm Python 中（即上述镜像中的 `/opt/venv`）。它不会重新安装 PyTorch。下载软件包可能需要几分钟。
@@ -550,6 +553,7 @@ source lab-env.sh
 python3 read_reference_summary.py
 ```
 <!-- @test:end -->
+
 ### 渲染参考策略
 
 [`eval_reference.py`](assets/eval_reference.py) 会加载 `model_950.pt` 并渲染 16 个仿真。每个机器人使用相同的策略，并各自采样前向、侧向和偏航指令。这段视频展示了多种行为。它并不保证每个方向都会出现。
@@ -662,6 +666,7 @@ xdg-open assets/runs/phase1_curves.png
 这些都只是假设。在修改配置之前，请检查各项奖励并重复评估。
 
 </details>
+
 ## 总结
 
 你使用 PPO 从零开始训练了一个 MicroDuck 行走策略，通过指标和回放对它进行了评判，并将它与一个以更大规模训练的参考策略进行了比较。

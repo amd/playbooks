@@ -1338,6 +1338,7 @@ Discord 要求你在某个服务器上**拥有管理员权限**才能添加机�
 2. 在 **Scopes** 下，启用 `bot` 和 `applications.commands`。
 3. 在 **Bot Permissions** 下，启用：View Channels、Send Messages、Read Message History、Embed Links、Attach Files。
 4. 复制生成的 URL，将其粘贴到浏览器中，选择你的服务器，然后确认。
+
 #### 获取你的 ID 并允许私信
 
 在 Discord 中启用开发者模式（**用户设置 / 高级设置 / 开发者模式**），然后：

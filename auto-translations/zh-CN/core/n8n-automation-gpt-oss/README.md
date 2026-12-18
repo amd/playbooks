@@ -401,6 +401,7 @@ lemonade run ${lemonade_model} --llamacpp vulkan
 3. 登录后，你将看到 n8n 仪表板
 
 > **提示**：如果账户被锁定，请尝试 `n8n user-management:reset`
+
 ### 第 2 步：导入工作流
 
 我们提供了一个预先构建好的工作流，你可以直接导入：
