@@ -26,50 +26,18 @@ SPDX-License-Identifier: MIT
 
 ## 设置内存配置
 
-> **注意**：请在机器 1 和机器 2 上都完成此步骤。
+> **注意**：请在**机器 1 和机器 2 上**都完成此步骤。
 
+在集群上运行 358B 参数模型需要分配大量 GPU 内存，因此此步骤在这里是必需的（而非可选）。请按照下面的内存配置进行操作，并将每台机器上的分配量设置为至少 **96 GB**（Windows：在 Adrenalin 中设置 AMD 可变显存 (Variable Graphics Memory)；Linux：`amd-ttm --set 120`）。
+
+<!-- @device:halo_box -->
 <!-- @os:windows -->
-在 Windows 上，要运行需要更高内存的更大模型，我们需要使用 AMD 可变显存 (Variable Graphics Memory)（iGPU VRAM）分配功能。
-
-你可以通过打开 AMD 软件: Adrenalin Edition 控制面板并导航至：`性能 > 调优 > AMD 可变显存` 来完成此操作，将值设置为 **96 GB**，请重启系统以使更改生效。
-
-<p align="center">
-  <img src="/api/dependencies/assets/memory-config/adrenalin_vram_new.png" alt="AMD Software Adrenalin Edition — AMD Variable Graphics Memory panel" width="600"/>
-</p>
-
+> **运行接近或超过 128 GB 的模型：** 在运行 Windows 的 AMD Ryzen™ AI Max 400 系列（Gorgon Halo）系统上，接近或超过 128 GB 内存的模型需要额外配置才能正常运行。加载模型之前，请先按照 [AMD Ryzen AI Max PRO 400 系列 Windows 操作系统指南](https://docs.amd.com/v/u/en-US/73342_1.00_AMD_Ryzen_AI_Max_PRO_400_Series_Windows_OS_Guidelines) 进行配置。
 <!-- @os:end -->
+<!-- @device:end -->
 
-<!-- @os:linux -->
-在 Linux 上，ROCm 使用共享系统内存池，该内存池默认配置为系统内存的一半。
+<!-- @require:memory-config -->
 
-通过按照以下说明更改内核的转换表管理器 (TTM) 页面设置，来增加此数量，AMD 建议在 BIOS 中设置最小专用显存（0.5 GB）。
-
-* 安装 pipx 实用工具，并将 pipx 安装的 wheel 路径添加到系统搜索路径中。
-
-  ```bash
-  sudo apt install pipx
-  pipx ensurepath
-  ```
-
-* 从 PyPI 安装 amd-debug-tools wheel 包。
-  ```bash
-  pipx install amd-debug-tools
-  ```
-
-* 运行 amd-ttm 工具以查询共享内存的当前设置。
-  ```bash
-  amd-ttm
-  ```
-
-* 将共享内存设置重新配置为 **120 GB**：
-  ```bash
-  amd-ttm --set 120
-  ```
-
-* 重启系统以使更改生效。
-
-
-<!-- @os:end -->
 <!-- @device:halo_box -->
 ## 检查软件更新
 

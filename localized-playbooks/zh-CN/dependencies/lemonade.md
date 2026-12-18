@@ -9,16 +9,16 @@ SPDX-License-Identifier: MIT
 #### 安装 Lemonade
 
 <!-- @os:windows -->
-从 [lemonade-server.ai](https://github.com/lemonade-sdk/lemonade/releases/latest/download/lemonade.msi) 下载最新安装程序，并运行 `.msi` 文件。
+从 [lemonade-server.ai](https://lemonade-server.ai/docs/guide/install/) 下载最新安装程序，并运行 `.msi` 文件。官方发布了两个安装程序，二者不可互换：
+
+| 安装程序 | 内容 |
+|-----------|----------|
+| [`lemonade.msi`](https://github.com/lemonade-sdk/lemonade/releases/latest/download/lemonade.msi) | Lemonade server **和** Lemonade 桌面应用。除非有特殊原因，否则请使用这个安装程序。 |
+| [`lemonade-server-minimal.msi`](https://github.com/lemonade-sdk/lemonade/releases/latest/download/lemonade-server-minimal.msi) | 仅包含 Lemonade server，不含桌面应用。 |
 
 安装后：
 - `lemonade` CLI 会自动添加到系统 PATH
 - Lemonade server 预期会自动在后台运行
-
-你也可以通过命令行静默安装：
-```cmd
-msiexec /i lemonade-server-minimal.msi /qn
-```
 <!-- @os:end -->
 
 <!-- @os:linux -->
