@@ -20,6 +20,9 @@
     ],
     "w7900": [
       "linux"
+    ],
+    "rx9070xt": [
+      "linux"
     ]
   },
   "tested_platforms": {
@@ -27,6 +30,23 @@
       "linux"
     ],
     "r9700": [
+      "linux"
+    ],
+    "rx9070xt": [
+      "linux"
+    ]
+  },
+  "published_platforms": {
+    "halo": [
+      "linux"
+    ],
+    "r9700": [
+      "linux"
+    ],
+    "w7900": [
+      "linux"
+    ],
+    "rx9070xt": [
       "linux"
     ]
   },

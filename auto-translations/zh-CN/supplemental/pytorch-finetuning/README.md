@@ -16,50 +16,50 @@ SPDX-License-Identifier: MIT
 
 ## 概述
 
-本教程提供了使用 PyTorch 和 ROCm 微调大语言模型（LLM）的分步示例。内容涵盖多种技术，从标准微调到内存高效的参数高效微调（PEFT）策略，让你可以轻松地针对自身需求调整模型。
+本教程提供使用 PyTorch 和 ROCm 微调大语言模型 (LLM) 的分步示例。内容涵盖多种技术，从标准微调到节省内存的参数高效微调 (PEFT) 策略，让你可以轻松地根据自己的需求调整模型。
 
-**使用的模型**：google/gemma-3-4b-it（QLoRA 脚本：openai/gpt-oss-20b）*（如果是受限模型，请参阅[启用 HF 身份验证](#enable-hf-authentication-gated-or-custom--nonpreinstalled-models)）*
-**硬件**：支持 ROCm 的 AMD Radeon™ GPU
-**框架**：PyTorch + Hugging Face（Transformers、PEFT、Transformer Reinforcement Learning（TRL））
+**使用的模型**：google/gemma-3-4b-it（QLoRA 脚本：openai/gpt-oss-20b）  *（如果模型受限，请参阅[启用 HF 身份验证](#enable-hf-authentication-gated-or-custom--nonpreinstalled-models)）*  
+**硬件**：支持 ROCm 的 AMD Radeon™ GPU  
+**框架**：PyTorch + Hugging Face（Transformers、PEFT、Transformer Reinforcement Learning (TRL)）
 
 <!-- @device:halo,grgh,halo_box -->
-> **注意：**
-> - 完整微调至少需要 **64 GB 系统内存**，其中至少 **32 GB 可供 GPU 使用**（这 32 GB 属于这 64 GB 的一部分，而不是额外增加的）。
-> - 你也可以尝试其他模型架构，包括 **GPT-OSS-20B**，只需在提供的训练脚本中替换模型即可。
+> **注意：** 
+> - 全量微调需要至少 **64 GB 系统内存**，其中至少 **32 GB 可供 GPU 使用**（这 32 GB 包含在 64 GB 之内，而非额外增加）。
+> - 你也可以在提供的训练脚本中替换模型，尝试其他模型架构，包括 **GPT-OSS-20B**。
 <!-- @device:end -->
 
 
 <!-- @device:stx,krk -->
 <!-- @os:linux -->
-> **注意：** LoRA 和 QLoRA 微调至少需要 **32 GB 系统内存**，其中至少 **16 GB 可供 GPU 使用**（这 16 GB 属于这 32 GB 的一部分，而不是额外增加的）。
+> **注意：** LoRA 和 QLoRA 微调需要至少 **32 GB 系统内存**，其中至少 **16 GB 可供 GPU 使用**（这 16 GB 包含在 32 GB 之内，而非额外增加）。
 <!-- @os:end -->
 
 <!-- @os:windows -->
-> **注意：** LoRA 微调至少需要 **32 GB 系统内存**，其中至少 **16 GB 可供 GPU 使用**（这 16 GB 属于这 32 GB 的一部分，而不是额外增加的）。
+> **注意：** LoRA 微调需要至少 **32 GB 系统内存**，其中至少 **16 GB 可供 GPU 使用**（这 16 GB 包含在 32 GB 之内，而非额外增加）。
 <!-- @os:end -->
 <!-- @device:end -->
 
 
 <!-- @device:rx7900xt,rx9070xt,r9700 -->
 <!-- @os:linux -->
-> **注意：** LoRA 和 QLoRA 微调需要一块至少具有 **16 GB 专用 GPU 内存**和 **32 GB 系统内存**的显卡。
-> - 在 Linux 上，训练完全在显卡的专用显存中运行。
-> - 当显存耗尽时，不会回退到共享 GPU 内存（系统内存）。
-> - 专用显存小于 16 GB 的显卡在 Linux 上训练时会耗尽内存，即使系统拥有充足的内存也是如此。
+> **注意：** LoRA 和 QLoRA 微调需要一块至少具有 **16 GB 专用 GPU 内存**的显卡，以及 **32 GB 系统内存**。
+> - 在 Linux 上，训练完全在显卡的专用 VRAM 中运行。
+> - 当 VRAM 耗尽时，不会回退到共享 GPU 内存（系统内存）。
+> - 专用 VRAM 不足 16 GB 的显卡在 Linux 上训练时会出现内存不足，即使系统有充足的内存也是如此。
 <!-- @os:end -->
 
 <!-- @os:windows -->
-> **注意：** LoRA 微调至少需要 **16 GB 的 GPU 总内存**和 **32 GB 系统内存**。
-> - 在 Windows 上，GPU 总内存由显卡的专用显存与共享 GPU 内存（从系统内存中借用）共同组成。
-> - 因此，专用显存小于 16 GB 的显卡仍可通过使用共享 GPU 内存来弥补差额，从而运行此操作手册。
+> **注意：** LoRA 微调需要至少 **16 GB 的 GPU 总内存**和 **32 GB 系统内存**。
+> - 在 Windows 上，GPU 总内存由显卡的专用 VRAM 与共享 GPU 内存（从系统内存借用）共同组成。
+> - 因此，专用 VRAM 不足 16 GB 的显卡仍然可以借助共享 GPU 内存补足差额，运行本操作手册。
 <!-- @os:end -->
 <!-- @device:end -->
 
-## 你将学到的内容
+## 你将学到什么
 
-- 如何使用 LoRA、QLoRA 以及搭配 PyTorch 和 ROCm 的完整微调方式对 LLM 进行微调
+- 如何使用 PyTorch 和 ROCm，通过 LoRA、QLoRA 和全量微调来微调 LLM
 - 如何保存和部署微调后的模型
-- 如何监控训练过程并调试常见问题
+- 如何监控训练并调试常见问题
 
 <!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
@@ -69,12 +69,12 @@ SPDX-License-Identifier: MIT
 
 <!-- @device:halo_box -->
 ## 检查软件更新
-> **注意**：如果未安装 VS Code，你可以通过 Ryzen AI Developer Center 进行安装。
+> **注意**：如果尚未安装 VS Code，你可以通过 Ryzen AI Developer Center 进行安装。
 
 <!-- @require:software-update -->
 <!-- @device:end -->
 
-## 安装软件前置条件
+## 安装软件前提条件
 
 <!-- @prereq:hf-models-gemma-3-4b-it,hf-datasets-databricks-dolly-15k -->
 <!-- @os:linux -->
@@ -97,7 +97,7 @@ source finetune-venv/bin/activate
 <!-- @device:end -->
 
 <!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
-**授予你的用户访问 GPU 设备的权限**（需要注销后重新登录才能生效）：
+**授予你的用户访问 GPU 设备的权限**（需注销并重新登录后才能生效）：
 
 ```bash
 sudo usermod -aG render,video $LOGNAME
@@ -137,7 +137,7 @@ finetune-venv\Scripts\activate
 <!-- @device:end -->
 <!-- @os:end -->
 
-#### 安装基础依赖项
+#### 安装基本依赖项
 <!-- @require:pytorch -->
 
 #### 其他依赖项
@@ -151,7 +151,7 @@ pip install transformers==5.10.1 safetensors==0.6.2 accelerate peft trl bitsandb
 <!-- @os:end -->
 
 <!-- @os:windows -->
-**Windows：** 此处仅测试并支持核心软件包。**bitsandbytes 在 Windows 上支持不佳**，因此 Windows 安装过程中省略了该组件；在 Windows 上请使用 LoRA 或完整微调（QLoRA 需要 bitsandbytes，仅适用于 Linux）。
+**Windows：** 此处仅测试并支持核心软件包。**bitsandbytes 在 Windows 上的支持不佳**，因此 Windows 安装中省略了它；在 Windows 上请使用 LoRA 或全量微调（QLoRA 需要 bitsandbytes，适用于 Linux）。
 <!-- @test:id=install-deps timeout=300 setup=activate-venv -->
 ```bash
 pip install transformers==5.10.1 safetensors==0.6.2 datasets==4.4.0 accelerate peft trl "fsspec[http]>=2023.1.0,<=2025.9.0"
@@ -159,11 +159,11 @@ pip install transformers==5.10.1 safetensors==0.6.2 datasets==4.4.0 accelerate p
 <!-- @test:end -->
 <!-- @os:end -->
 
-#### 启用 HF 身份验证（受限或自定义 / 非预安装模型）
+#### 启用 HF 身份验证（受限模型或自定义/非预装模型）
 
-在此示例中，我们使用 **google/gemma-3-4b-it**，这是一个**受限（gated）**模型。你必须先在 Hugging Face 上接受该模型的条款，然后进行身份验证，这样训练脚本才能下载该模型。
+在本示例中，我们使用 **google/gemma-3-4b-it**，这是一个**受限**模型。你必须在 Hugging Face 上接受该模型的条款，然后进行身份验证，训练脚本才能下载它。
 
-1. **接受许可协议：** 打开 [https://huggingface.co/google/gemma-3-4b-it](https://huggingface.co/google/gemma-3-4b-it)，登录（或创建账户），并在模型页面上接受许可协议/条款（例如点击“Agree and access repository”）。
+1. **接受许可协议：** 打开 [https://huggingface.co/google/gemma-3-4b-it](https://huggingface.co/google/gemma-3-4b-it)，登录（或创建账户），并在模型页面上接受许可协议/条款（例如“Agree and access repository”）。
 2. **安装并登录：** 安装 Hugging Face CLI，然后运行标准登录命令：
 
 ```bash
@@ -268,13 +268,13 @@ sys.exit(r.returncode)
 <!-- @device:end -->
 ---
 
-## 了解各项技术
+## 了解这些技术
 
 ### 什么是 LoRA？
 
-**LoRA（低秩适应）** 让基础模型保持冻结状态，只训练添加到某些层的小型“适配器”矩阵。
+**LoRA（低秩适配）** 会冻结基础模型，只训练添加到特定层上的小型“适配器”矩阵。 
 
-- **核心思路**：我们不直接更新一个拥有数百万参数的庞大权重矩阵，而是学习一个低秩更新（由两个小矩阵组成，二者乘积的参数量远少于原矩阵）。这样可以在保持大部分完整微调效果的同时，大幅减少可训练参数量和显存占用。
+- **核心思想**：我们不去更新包含数百万个参数的庞大权重矩阵，而是学习一个低秩更新（两个小矩阵，其乘积所含的参数要少得多）。这样可以大幅减少可训练参数和 VRAM 占用，同时保留全量微调的大部分质量。
 
 ```python
 # Instead of updating full weight matrix W (16M params):
@@ -289,7 +289,7 @@ W_updated = W + B × A
 
 ### 什么是 QLoRA？
 
-**QLoRA** 将 **4 位量化**与 **LoRA** 相结合。基础模型以 4 位精度加载（可大幅节省内存），而只有 LoRA 适配器以更高精度进行训练。这样你就能同时获得 LoRA 的参数效率以及更低的显存占用，相较于全精度 LoRA，质量上会有一些取舍。需要注意的是，4 位量化可能会导致数值不稳定（损失值突增或出现 NaN），因此在显存充足的情况下，用户通常更倾向于使用 **LoRA**。
+**QLoRA** 将 **4 位量化**与 **LoRA** 相结合。基础模型以 4 位方式加载（大幅节省内存），只有 LoRA 适配器以更高精度进行训练。这样既能获得 LoRA 的参数效率，又能大幅降低 VRAM 占用，但与全精度 LoRA 相比，质量上会略有折衷。请注意，4 位量化可能导致数值不稳定（损失值骤升或出现 NaN），因此在 VRAM 充足的情况下，用户通常可能更倾向于使用 **LoRA**。
 
 ```python
 Base Model (4-bit):  10GB  ← Frozen, quantized
@@ -297,46 +297,47 @@ LoRA Adapters (BF16): 2GB  ← Trainable, full precision
 Total: 12GB (vs 40GB full precision)
 ```
 
-> **注意**：对于像 `openai/gpt-oss-20b` 这样的 MXFP4 基础模型，我们建议使用 **LoRA**（`train_lora.py`）而不是 QLoRA。QLoRA 脚本中 `bitsandbytes` 的 4 位路径通常会将 MXFP4 权重反量化为 BF16，因此运行方式实际上与标准 LoRA 相同。原生 MXFP4 需要从源代码构建的 `bitsandbytes`，并搭配相匹配的 Transformers/Triton/kernels 技术栈。请参阅 [Transformers MXFP4 文档](https://huggingface.co/docs/transformers/main/en/quantization/mxfp4)。
+> **注意**：对于 `openai/gpt-oss-20b` 这类 MXFP4 基础模型，我们建议使用 **LoRA** (`train_lora.py`) 而非 QLoRA。QLoRA 脚本的 `bitsandbytes` 4 位路径通常会将 MXFP4 权重反量化为 BF16，因此运行效果与标准 LoRA 相同。原生 MXFP4 需要从源码构建 `bitsandbytes`，并搭配相匹配的 Transformers/Triton/kernels 技术栈。请参阅 [Transformers MXFP4 文档](https://huggingface.co/docs/transformers/main/en/quantization/mxfp4)。
 
 ---
-### 2. 选择训练方法
 
-| 方法 | 内存 | 速度 | 质量 | 最适用场景 |
+### 2. 选择你的方法
+
+| 方法 | 内存 | 速度 | 质量 | 最适合 |
 |--------|--------|-------|---------|----------|
 | **QLoRA**（仅限 Linux） | 12-16GB | 最快 | 90-95% | 低内存占用 |
 | **LoRA** | 24-32GB | 快 | 95-98% | 均衡方案 |
-| **Full** | 80GB+ | 最慢 | 100% | 最高质量 |
+| **全量** | 80GB+ | 最慢 | 100% | 最高质量 |
 
 ### 3. 运行训练
 
-**数据集及模型学习内容**  
-这些脚本会将数据集转化为对话示例。例如，QLoRA 脚本使用 **Abirate/english_quotes**：每个示例都会变成一对用户与助手的对话，例如：
+**数据集以及模型学到的内容**  
+这些脚本会把数据集转换为对话示例。例如，QLoRA 脚本使用 **Abirate/english_quotes**：每个示例都会变成如下的用户–助手对话对：
 
-- **用户：** “给我一句关于 &lt;tag&gt; 的名言”
+- **用户：** “给我一句关于以下主题的名言：&lt;tag&gt;”
 - **助手：** “&lt;quote&gt; – &lt;author&gt;”
 
-微调会教模型如何响应要求提供某主题名言的提示词，并以 `<quote text> - <author>` 的格式返回。LoRA 和全量微调脚本使用 **databricks/databricks-dolly-15k**（通用的指令/响应对），因此具体任务会因脚本而异；但思路是一致的——使你选定的模型适配所选的数据集和格式。
+微调会教会模型响应那些要求提供某个主题名言的提示词，并以 `<quote text> - <author>` 的格式返回。LoRA 和全量微调脚本使用 **databricks/databricks-dolly-15k**（通用的指令/响应对），因此具体任务因脚本而异；但思路是相同的——让模型适应你所选的数据集和格式。
 
-下面总结了可用的训练方法。每种方法都链接到相应的脚本，并附有简要说明，帮助你选择合适的方案。
+下面是可用训练方法的汇总。每种方法都链接到对应的脚本，并附有简要说明，帮助你选择合适的方案。
 
-| 脚本                           | 方法            | 说明                                                                                                         | 典型显存占用 | 推荐场景                                 |
+| 脚本                           | 方法            | 说明                                                                                                         | 典型 VRAM | 推荐对象                                 |
 |-----------------------------------|-------------------|---------------------------------------------------------------------------------------------------------------------|--------------|-------------------------------------------------|
-| [`train_lora.py`](assets/train_lora.py)                 | **LoRA**          | 训练小型适配器矩阵，同时冻结基础模型。速度提升 3–5 倍；质量约为完整效果的 95–98%。                         | 24–32GB      | 高级用户；多个适配器；显存较充裕的情况    |
-| [`train_qlora.py`](assets/train_qlora.py) *（仅限 Linux）*             | **QLoRA**       | 4 比特量化 + LoRA 适配器。内存占用最低，速度最快，质量略有折损。需要 `bitsandbytes`（仅限 Linux）。                            | 12–16GB      | 大多数用户；快速实验；显存有限的情况      |
-| [`train_full_finetuning.py`](assets/train_full_finetuning.py) | **全量微调** | 更新所有模型参数。质量最高；内存和算力占用也最高。                                    | 40GB+        | 追求最高质量；科研用途；显存充裕的情况           |
+| [`train_lora.py`](assets/train_lora.py)                 | **LoRA**          | 在冻结基础模型的同时训练小型适配器矩阵。速度快 3–5 倍；约为全量质量的 95–98%。                         | 24–32GB      | 高级用户；多个适配器；更多 VRAM    |
+| [`train_qlora.py`](assets/train_qlora.py)  *（仅限 Linux）*             | **QLoRA**       | 4 位量化 + LoRA 适配器。内存占用最低，速度最快，质量略有折损。需要 `bitsandbytes`（仅限 Linux）。                            | 12–16GB      | 大多数用户；快速实验；VRAM 有限      |
+| [`train_full_finetuning.py`](assets/train_full_finetuning.py) | **全量微调** | 更新模型的全部参数。质量最高；内存和算力消耗也最高。                                    | 40GB+        | 最高质量；研究用途；大容量 VRAM           |
 
 <!-- @device:stx,krk,rx7900xt,rx9070xt,r9700 -->
 <!-- @os:linux -->
-> **注意：** 全量微调（`train_full_finetuning.py`）可能需要超过 64GB 的系统内存，在本设备上或许无法运行。可考虑改用 LoRA 或 QLoRA。
+> **注意：** 全量微调（`train_full_finetuning.py`）可能需要超过 64GB 的系统内存，在此设备上可能不可行。请考虑改用 LoRA 或 QLoRA。
 <!-- @os:end -->
 
 <!-- @os:windows -->
-> **注意：** 全量微调（`train_full_finetuning.py`）可能需要超过 64GB 的系统内存，在本设备上或许无法运行。可考虑改用 LoRA。
+> **注意：** 全量微调（`train_full_finetuning.py`）可能需要超过 64GB 的系统内存，在此设备上可能不可行。请考虑改用 LoRA。
 <!-- @os:end -->
 <!-- @device:end -->
 
-只需选择你偏好的 `Training method`，下载对应的脚本，并在保持虚拟环境处于激活状态的情况下执行该脚本：
+只需选择你偏好的 `Training method`，下载对应的脚本，并在保持虚拟环境激活的状态下使用以下命令执行它： 
 
 ```python
 python3 train_<method_name>.py.
@@ -384,7 +385,7 @@ outputs = model.generate(**inputs, max_new_tokens=200)
 print(tokenizer.decode(outputs[0], skip_special_tokens=True))
 ```
 
-### 将 LoRA 适配器合并到基础模型中
+### 将 LoRA 适配器合并到基础模型
 
 ```python
 # Merge LoRA/QLoRA adapter weights into the base model for standalone inference
@@ -394,11 +395,11 @@ tokenizer.save_pretrained("gemma-3-4b-merged")
 ```
 
 **注意：**  
-- 请确保模型目录名称（`output-gemma-3-4b-it-full`、`output-gpt-oss-20b-qlora`）与训练后实际生成的输出文件夹名称一致。  
-- 如果你使用的是 LoRA 而非 QLoRA，只需相应地替换路径即可。  
+- 确保模型目录名称（`output-gemma-3-4b-it-full`、`output-gpt-oss-20b-qlora`）与你训练时实际的输出文件夹一致。  
+- 如果你使用的是 LoRA 而不是 QLoRA，只需相应地替换路径即可。  
 - 部分 Gemma 模型需要在 `from_pretrained` 中指定 `trust_remote_code=True`；如果看到相关警告，请添加该参数。
 
-有关更多自定义设置（填充 token、设备等），请参考你用于训练的脚本。
+如需更多自定义设置（填充 token、设备等），请参考你训练时使用的脚本。
 
 <!-- @test:id=verify-lora-output timeout=120 hidden=True setup=activate-venv -->
 ```python
@@ -498,7 +499,7 @@ print(f"PASS: Full fine-tuned model output looks correct: {out_dir}")
 
 ### 使用你自己的数据集
 
-所有脚本使用相同的数据集格式。请替换加载部分：
+所有脚本都使用相同的数据集格式。替换加载部分：
 
 ```python
 from datasets import load_dataset
@@ -526,9 +527,9 @@ dataset = dataset.map(format_instruction)
 
 **本地 JSON/JSONL 文件的数据集格式：**
 
-使用此方法时，请确保你的 JSON 文件结构正确，以免出现解析错误。
+使用此方法时，请确保你的 JSON 文件结构正确，以避免解析错误。 
 
-必须遵循以下准则：
+必须遵守以下准则：
 * **文件格式：** JSON 文件应在集成开发环境（IDE）中进行格式化，以确保结构和语法正确。
 * **必需的键：** 自定义 JSON 文件必须包含 `instruction` 和 `response` 这两个键。这些键是该方法正常运行所必需的。
 ```json
@@ -545,13 +546,13 @@ dataset = dataset.map(format_instruction)
 ```
 **Hugging Face Hub 数据集的数据集格式**
 
-使用来自 Hugging Face 的数据集时，请确保你的数据集结构正确，以便顺利集成。
+使用来自 Hugging Face 的数据集时，请确保你的数据集结构正确，以便顺利集成。 
 
 应遵循以下准则：
-* **指令-响应对：** 请关注那些包含 `instruction-response` 对的数据集。这种结构是实现预期功能所必需的。
-* **自定义键修改：** 如果你的数据集不符合 `instruction-response` 结构，你可以修改 `format_instruction()` 函数，以适配特定的键。
+* **指令-响应对：** 重点选择包含 `instruction-response` 对的数据集。这种结构对于实现预期功能至关重要。
+* **自定义键修改：** 如果你的数据集不符合 `instruction-response` 结构，你可以选择修改 `format_instruction()` 函数。这样你就可以根据需要适配特定的键。
 
-调整示例：如果数据集的输出需要调整，你可以修改 format_instruction() 函数中的响应部分，使其符合你的需求。
+调整示例：如果需要调整数据集的输出，你可以修改 format_instruction() 函数中的响应部分，以满足你的需求。
 ```python
 def format_instruction(example):
     return {
@@ -563,7 +564,7 @@ def format_instruction(example):
 ```
 **CSV 文件的数据集格式**
 
-若要让脚本使用 CSV 文件格式，你需要确保该 CSV 文件包含名为 `instruction` 和 `response` 的列。
+要让脚本适配 CSV 文件格式，你需要确保 CSV 文件包含名为 `instruction` 和 `response` 的列。 
 ```csv
 instruction,response
 "Your first instruction here","Expected response here"
@@ -572,20 +573,23 @@ instruction,response
 
 ### 调整训练参数
 
-编辑训练脚本并修改以下变量，使其符合你的目标：**学习率**（`LR`）、**训练轮数**（`EPOCHS`）、**批次大小**（`BATCH_SIZE`）、**梯度累积**（`GRAD_ACCUM_STEPS`），以及针对 LoRA/QLoRA 的**秩**（`LORA_R`）。若想更快完成训练，可减少训练轮数并提高学习率（LR）；若想获得更好的质量，可增加训练轮数并降低学习率。如果遇到显存不足的错误，可减小批次大小或序列长度。
-### 显存优化技巧
+编辑训练脚本并修改变量以匹配你的目标：**学习率**（`LR`）、**训练轮数**（`EPOCHS`）、**批大小**（`BATCH_SIZE`）、**梯度累积**（`GRAD_ACCUM_STEPS`），以及用于 LoRA/QLoRA 的**秩**（`LORA_R`）。若想更快完成训练，可使用更少的轮数和更高的学习率（LR）；若想获得更好的质量，可使用更多的轮数和更低的 LR。如果遇到内存不足错误，请减小批大小或序列长度。
 
-如果遇到显存不足的错误：
+### 内存优化技巧
 
-**1. 减小批量大小（Batch Size）：**
+如果你遇到内存不足错误：
+
+**1. 减小批大小：**
 ```python
 BATCH_SIZE = 1
 GRAD_ACCUM_STEPS = 16  # Maintain effective batch size
 ```
 
 **2. 减小序列长度：**
+
+在训练脚本中创建 tokenizer 之后，立即对其进行设置：
 ```python
-max_seq_length=256  # Instead of 512
+tokenizer.model_max_length = 256  # Instead of 512
 ```
 
 **3. 使用更激进的量化：**
@@ -593,7 +597,7 @@ max_seq_length=256  # Instead of 512
 Full → LoRA → QLoRA
 ```
 
-**4. 启用梯度检查点（仅适用于全量微调）：**
+**4. 启用梯度检查点（仅限全量微调）：**
 ```python
 model.gradient_checkpointing_enable()
 ```
@@ -602,15 +606,20 @@ model.gradient_checkpointing_enable()
 
 ## 监控与调试
 
-### 监控 GPU 显存
+### 查看 GPU 内存
+
+<!-- @os:linux -->
+在运行过程中实时查看 GPU 状态和内存使用情况（按
+`Ctrl-C` 停止）：
 
 ```bash
-# Check ROCm GPU status
 watch -n 1 amd-smi
-
-# Show memory info
-rocm-smi --showmeminfo vram
 ```
+<!-- @os:end -->
+
+<!-- @os:windows -->
+> **注意**：Windows 上不支持 `amd-smi`。要跟踪 GPU 利用率，你可以使用任务管理器，在训练运行期间应该能看到利用率上升。
+<!-- @os:end -->
 
 ### （可选）使用 Weights & Biases 跟踪实验
 
@@ -621,13 +630,13 @@ pip install wandb
 wandb login
 ```
 
-在训练脚本中，于训练器配置中设置 `report_to="wandb"`，并可选择性地设置 `run_name="your-experiment-name"`。如果你不想使用 Wandb，可以保留 `report_to` 的默认值，或将其设置为 `"none"`。
+在训练脚本中，在 trainer 配置中设置 `report_to="wandb"`，并可选设置 `run_name="your-experiment-name"`。如果你不想使用 Wandb，请将 `report_to` 保留为默认值或将其设置为 `"none"`。
 
 ### 常见问题
 
-#### 显存不足（OOM）
+#### 内存不足 (OOM)
 
-**解决方法：** 减小批量大小和/或使用 QLoRA
+**解决方案：** 减小批大小和/或使用 QLoRA
 ```python
 BATCH_SIZE = 1
 GRAD_ACCUM_STEPS = 16
@@ -636,7 +645,7 @@ GRAD_ACCUM_STEPS = 16
 
 #### 损失不下降
 
-**解决方法：** 调整学习率
+**解决方案：** 调整学习率
 ```python
 LR = 1e-4  # Try lower
 # or
@@ -645,18 +654,20 @@ LR = 5e-4  # Try higher
 
 #### 训练速度慢
 
-**解决方法：** 如果显存允许，可增大批量大小
+**解决方案：** 如果内存允许，增大批大小
 ```python
 BATCH_SIZE = 8
 ```
 ## 后续步骤
 
-成功完成微调后，可以考虑以下后续步骤，从模型中获得更多价值：
+成功完成微调后，可以考虑以下后续步骤，以便更充分地发挥模型的价值：
 
-1. **评估**：在保留的测试数据上进行充分评估，以衡量泛化能力并避免过拟合。
-2. **实验**：尝试不同的超参数值，以在准确性、速度和内存之间取得更好的平衡。
-3. **跟踪**：使用 Weights & Biases 跟踪你所有的实验（及相应指标），以实现可复现的研究。
+1. **评估**：在预留的测试数据上进行全面评估，以衡量泛化能力并避免过拟合。
+2. **实验**：尝试不同的超参数值，在准确率、速度和内存之间取得更好的平衡。
+3. **跟踪**：使用 Weights & Biases 跟踪你的所有实验（及相应指标），以实现可复现的研究。
 4. **尝试**：在你自己的自定义数据集上进行训练，使模型专门适配你的使用场景。
-5. **部署**：使用兼容硬件上的 vLLM 等高效后端，部署你微调后的模型，以实现快速推理。
-6. **探索**：深入了解提示词工程、混合精度以及更长序列长度等高级技巧。
-7. **训练**：为不同任务或领域训练多个 LoRA 适配器，并根据需要进行切换。
+5. **部署**：在兼容的硬件上使用 vLLM 等高效后端部署你微调后的模型，以实现快速推理。
+6. **探索**：探索各种高级技术，包括提示词工程、混合精度和更长的序列长度。
+7. **训练**：针对不同的任务或领域训练多个 LoRA 适配器，并根据需要进行切换。
+
+---

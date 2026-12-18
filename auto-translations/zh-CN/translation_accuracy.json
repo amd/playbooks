@@ -4,666 +4,714 @@
     "playbooks/core/comfyui-image-gen/README.md": {
       "source_sha256": "9236fdead164e68d712cc61275292d7cd7e0845a556a312f193646bbacb8ca05",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Stray '# ' added before github-only comment; otherwise accurate, fluent, code/URLs intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The GitHub preview notice and image alt text remain untranslated. “设置内存配置” is redundant, and “授予你的用户” should refer to the current user account."
     },
     "playbooks/core/comfyui-image-gen/platform.md": {
-      "source_sha256": "e8a6884590d062f17595a57f2aadf5abe686c3169f53f3181544259336435c47",
+      "source_sha256": "330db2c4c16aba70b457fd51e8b297c0cb7ab45c9fd1260c0c9a4dc6c9cf88ce",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate, fluent, code/URLs intact. 'playbook' as 剧本 acceptable but slightly unusual term choice."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "“所需” slightly strengthens “expected,” and “引导网站” sounds somewhat literal for “onboarding website.” All technical details and links are intact."
     },
     "playbooks/core/comfyui-image-gen/playbook.json": {
-      "source_sha256": "5c751f883e48ff7912b8c186fe71fa6c51b39351d8caf5469490b9be7d336d70",
+      "source_sha256": "591748679316cd1f25ecfbcf7851eb2e1b7f2623b9d90f32f5649ae0c17dc20d",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, terminology intact; minor stylistic repetition of phrasing."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "None."
     },
     "playbooks/core/lmstudio-rocm-llms/README.md": {
       "source_sha256": "3ad429218259c6a24d9c2234d657558d256be03f935e23bdc2620203c7188d97",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent translation; code/URLs/tags intact. Minor: ChatGPT-grade phrasing slightly loose but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 89,
+      "quality_issues": "The GitHub preview notice and image alt text remain untranslated. “安装软件前置条件” is awkward, and “执行 ping 操作” misleadingly suggests ICMP rather than an API request."
     },
     "playbooks/core/lmstudio-rocm-llms/platform.md": {
       "source_sha256": "f731064c13c2ca273ea6bbc804e0b3309a1f4d385e3b58b35575f5e8430a3b86",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 98,
-      "quality_issues": "Accurate, fluent, all code/numbers/links intact. Minor: 'Msc' left untranslated (acceptable)."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 96,
+      "quality_issues": "“所需” slightly overstates “expected.” “其他” assumes the undefined “Msc” means miscellaneous. “应已预先安装” is slightly redundant."
     },
     "playbooks/core/lmstudio-rocm-llms/playbook.json": {
-      "source_sha256": "e14d3b828d03628d855095b2d5cd0b2d8976da046824a8dc92f107459a757489",
+      "source_sha256": "23847cd3a62d80f9f31717bb5c41c7856108ed69f164617b66c38d0ec769df86",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 93,
-      "quality_issues": "Accurate and fluent; minor inconsistency in rendering 'serve/serving'."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 95,
+      "quality_issues": "The Chinese is accurate, but “运行和提供大语言模型服务” awkwardly makes “服务” the object of “运行”; the source distinguishes running models from serving them."
     },
     "playbooks/core/n8n-automation-gpt-oss/README.md": {
-      "source_sha256": "f6454986ee57397c49d974f41f52a4d2d383b42456b3bf6ee7944b18d969c329",
+      "source_sha256": "c9f34b9804d9d6f34c11cb3164a099e606b490c9bdd2ba5a5f9f4022a9d9aa9f",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Added stray '# ' before github-only comment, altering markdown structure; otherwise accurate and fluent."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 95,
+      "quality_issues": "The GitHub preview warning and image alt text remain untranslated. “设置内存配置” is redundant, and “由此得到的安装会抛出” reads awkwardly."
     },
     "playbooks/core/n8n-automation-gpt-oss/platform.md": {
       "source_sha256": "6da0efa4363f8c8b33c8f0aa984442e5e1e00638ff41102554cf519a537dbfa1",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 94,
-      "quality_issues": "Accurate, fluent; code/URLs/brands intact. Minor: 'playbook' as '操作手册' and some brand terms left untranslated (acceptable)."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "“所需” slightly overstates “expected.” The README parenthetical is accurate but awkwardly ordered."
     },
     "playbooks/core/n8n-automation-gpt-oss/playbook.json": {
-      "source_sha256": "ef47212c29bb1033a5660f985f0b3678aa0cede6d01d43f48c6efa0756d3bea4",
+      "source_sha256": "9dd67f1eae7c39a178ab39448da746e2bdae0c9edbfcde0bfcb853f0efeefe65",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate and fluent; brand terms intact. Minor: 'AI 驱动' slightly literal but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues."
     },
     "playbooks/core/pytorch-rocm-llms/README.md": {
       "source_sha256": "8326d5a998e59ce3427625702da6bef1d2690c885bacd49a33d7a5fb57767c01",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/tags intact. Minor: untranslated code comments (acceptable); 'first run' fine. No meaningful errors."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 89,
+      "quality_issues": "The GitHub preview notice remains untranslated. “安装软件先决条件” and “授予你的用户” sound unnatural; “手册” and “Playbook” are inconsistent."
     },
     "playbooks/core/pytorch-rocm-llms/platform.md": {
       "source_sha256": "f10bd86c45555b65939b97bf0e599a75ce90d5ec18c61a68a98463d34c1e31d2",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/numbers/brands intact; minor stylistic nits only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "“所需” slightly overstates “expected,” implying that the described configurations are mandatory."
     },
     "playbooks/core/pytorch-rocm-llms/playbook.json": {
-      "source_sha256": "c464cce543b0a012233f243d30299c9c7b5e0a52df240878a42b2b4de8f183da",
+      "source_sha256": "a5b411b68277d2b684df77e5381b5f7baf79fae23b07b11b82d339a5066ecc1a",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 88,
-      "quality_issues": "Comma used instead of Chinese full-width comma; slightly awkward phrasing but accurate and fluent."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues. The translation is accurate and fluent, and all brand names and trademark symbols are preserved."
     },
     "playbooks/core/vscode-qwen3-coder/README.md": {
       "source_sha256": "9a61d7cc4873481be465f64b07fb98017bacbffdae7e89a50a27702261bcdb54",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 94,
-      "quality_issues": "Accurate, fluent, code/URLs intact. Minor: source's truncated 'running workloads on' faithfully carried over as awkward phrase."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 91,
+      "quality_issues": "The GitHub preview warning and “playbook” remain untranslated. “完全本地化地运行” suggests localization rather than local execution; “设置内存配置” is redundant."
     },
     "playbooks/core/vscode-qwen3-coder/platform.md": {
       "source_sha256": "14c7eec60b483e4bedb5e465673d89e07466088a9ed9c59d7964c3466cf89410",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "'播放手册' is awkward for 'playbook'; otherwise accurate, fluent, code/numbers intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 95,
+      "quality_issues": "“所需” slightly overstates “expected”; “其他” assumes “Msc” means miscellaneous. Full-width Chinese parentheses and colons would improve typography."
     },
     "playbooks/core/vscode-qwen3-coder/playbook.json": {
-      "source_sha256": "5b8686432b71b7f7caf00b27a743d898216fe9ecf6aa41f7ffb253a91f911809",
+      "source_sha256": "0b4a1f4db8ff725107b26c345f8a4b55ad3a3a04199c4860cdc84d89597e807a",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 94,
-      "quality_issues": "Accurate and fluent; minor stylistic nuance only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 96,
+      "quality_issues": "Accurate throughout; “获得私密的代码辅助” is understandable but slightly stilted in Chinese."
     },
     "playbooks/dependencies/comfyui.md": {
       "source_sha256": "1364f858fb8176db125d258fd392b33e0c2ec1d9f50983f5648926384717a436",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 97,
-      "quality_issues": "Accurate, fluent, all code/URLs intact; minor inconsistency keeping 'Next' untranslated."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 99,
+      "quality_issues": "The virtual-environment instruction is slightly wordy in Chinese. All commands, URLs, version numbers, and UI labels are preserved."
     },
     "playbooks/dependencies/comfyui_models.md": {
       "source_sha256": "aca3c00aef9acd22b010f1407ebff7af8492d4407084f04d2fa09e4d5931cfa8",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, all code/URLs/brands intact. Minor stylistic nits only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "Accurate and fluent overall. “已在 ComfyUI 中可用” is slightly literal, and the image alt text remains untranslated."
     },
     "playbooks/dependencies/driver.md": {
       "source_sha256": "6d4855a060620d19393aee498d846b804d8b66067f4cb9ddb987b6cc7260b6fa",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/URLs/brands intact. UI terms left English is acceptable; minor style consistency only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "“适用于你的发行版的说明” is slightly cumbersome; “针对所用发行版的说明” would read more naturally. Code, URLs, and brand terms are intact."
     },
     "playbooks/dependencies/gaia.md": {
       "source_sha256": "bbb46e2a7ebeeb940e3a7659bda1c60138773693e06a4613c2b2d818db88968a",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
       "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/URLs/numbers intact. Minor: informal '你' vs formal register preferred in docs."
+      "quality_issues": "“运行以下命令创建虚拟环境（venv）” is clearer than “按照以下命令创建 venv”; “GAIA 需要手动启动” makes the actor ambiguous. Prefer “请手动启动 Lemonade Server”."
     },
     "playbooks/dependencies/lemonade.md": {
       "source_sha256": "faaa46d97ef00c939c315b737b7c91e79cd7c27be120dc687fb94c9a164317ba",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/URLs/brands intact. Minor stylistic nits only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "“请使用这一个” and “类似如下的输出” sound slightly stilted. Technical meaning, commands, URLs, and brand terms are intact."
     },
     "playbooks/dependencies/lmstudio.md": {
       "source_sha256": "33bff5c967ea5d410b21a33c4a170d074f299f058b74748998e3bb9db080b24e",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 94,
-      "quality_issues": "Accurate, fluent, code/URLs intact. 'playbook' as '剧本' slightly awkward but clarified."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "Both images retain English alt text, and the Windows model-directory instruction lacks a final Chinese full stop."
     },
     "playbooks/dependencies/lmstudio_models_gpt_oss_120b.md": {
       "source_sha256": "b01f1bc19aae4624d867d4e5fe847a1f228d7f083436ffac2d49bc66510d772e",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, all code/URLs/brands intact; minor UI terms left untranslated but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 95,
+      "quality_issues": "Chinese prose uses half-width punctuation; the image alt text remains in English. Instructions, model identifiers, and commands are accurately preserved."
     },
     "playbooks/dependencies/lmstudio_models_qwen3_9b.md": {
       "source_sha256": "51c02b376e3faea175b98d9d6586c91a9524c83348cedf4bd76323499a3d486e",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
       "quality_score": 98,
-      "quality_issues": "Accurate, fluent translation; code, URLs, brands intact. No meaningful errors."
+      "quality_issues": "Image alt text remains in English. The final sentence is clear but slightly awkward in Chinese."
     },
     "playbooks/dependencies/memoryconfig.md": {
-      "source_sha256": "b360996c02bfd1f450c5a2ea7cfa4cf4d27ffc21f040275b33c5aeb58870c572",
+      "source_sha256": "f4edf2ba86a9009694cbbe022d6a21ed37b3f1bd2247ec4bd99d38b0c1251106",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Minor: '设置为（0.5 GB）' awkward parenthesis placement; otherwise accurate, fluent, all code/URLs intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 92,
+      "quality_issues": "Chinese prose consistently uses half-width punctuation. “运行…更长的上下文” and “调高共享 GTT/TTM 池” are awkward collocations. Image alt text remains untranslated."
     },
     "playbooks/dependencies/nodejs.md": {
       "source_sha256": "8697d94a72eb79c4bde4660f778deb4cce0bea132ddb1eb5d0658bdac922b8b9",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, all code/URLs intact; minor stylistic nits only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 96,
+      "quality_issues": "“比某个工具所支持的版本范围更新” awkwardly compares a version with a range; “高于某些工具支持的最高版本” is clearer."
     },
     "playbooks/dependencies/podman.md": {
       "source_sha256": "4e8c2edd4b805a8395f03ddc6b7ff096e6352a7c404616b59a05edc257f0bccd",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 98,
-      "quality_issues": "Accurate, fluent, terminology correct; code and brands intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 99,
+      "quality_issues": "“运行镜像” is more idiomatic than “执行镜像” in Chinese container documentation. All commands, formatting, and brand terms are preserved."
     },
     "playbooks/dependencies/pytorch.md": {
-      "source_sha256": "81bf2ed700f898dde8733e924df303c9446a97052ff30c048b987b427f64debb",
+      "source_sha256": "144bb2b3479131cbaaa24f7f67b34ed19a12c0f398d07ec44a4e156037e48643",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent; code/URLs intact. Minor: 'other devices' slightly loose but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 99,
+      "quality_issues": "Minor spacing inconsistency: the final link has a space before it but none after it. All commands, versions, and URLs are intact."
     },
     "playbooks/dependencies/rocm.md": {
-      "source_sha256": "e87fbb9a69c96a2744c08709e402e2fc0dee6b7469e0892838ed0febc552b05c",
+      "source_sha256": "b059a5ebfab508f4095e00973a9cfe3280fb8059379d5b69e5233f5cba2dff71",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 98,
-      "quality_issues": "Accurate, fluent, all code/URLs/brands intact. Minor stylistic naturalness only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues. The Chinese instructions are accurate and natural; all commands, device identifiers, versions, URLs, and markup are preserved."
     },
     "playbooks/dependencies/softwareupdate.md": {
       "source_sha256": "2d5cb11ce696297d74dfbb9d140b765dc64add55f1bdcbdd27fb3498ca3871f5",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate, fluent; UI tab names kept in English, acceptable but could localize."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "Both images retain English alt text; localize the descriptions while preserving the product name and UI labels."
     },
     "playbooks/dependencies/vscode.md": {
       "source_sha256": "c951659e28af01aea4a987c93fb52404b0560540c6dbcfb70a3cafaf5de17472",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/URLs/brands intact. UI terms left English, acceptable choice."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 99,
+      "quality_issues": "“如果尚未安装 VS Code，请进行安装” is slightly repetitive. All instructions, UI labels, URLs, filenames, code, and metadata are preserved."
     },
     "playbooks/supplemental/amd-sync/README.md": {
       "source_sha256": "aa38fa378ff4002d6f0c8ecc8e3ee8ecb3cf3593b7ada097fd369b96fdfe2f93",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, terminology consistent, code/URLs intact. Minor: untranslated header comment block (acceptable)."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 92,
+      "quality_issues": "The GitHub notice and image alt text remain untranslated. “远程驾驶舱” sounds overly literal, and “Developer Center” is localized inconsistently."
     },
     "playbooks/supplemental/amd-sync/playbook.json": {
-      "source_sha256": "1fadd077529d645ac767db7ef80e43b22ccc6ea12178d438aac1a11b9b56d377",
+      "source_sha256": "652137f157002bb6d3acbcf155259bfca0429730158f18178f4739e270f95cc5",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Accurate; 'Terminal'/'Live Metrics' untranslated but acceptable as feature names; informal 'you' fine."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 96,
+      "quality_issues": "Accurate and fluent overall. “使用…实时指标” is slightly awkward; “查看实时指标” would be more idiomatic."
     },
     "playbooks/supplemental/clustering-rccl-4-node/README.md": {
       "source_sha256": "67de1b0f0078102642521f350f4562fd21199a4645c7a2c97e99d942fd42ad41",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/URLs intact. Minor: 'VRAM'/'显存'/'内存' slightly inconsistent; otherwise excellent professional quality."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The GitHub preview notice remains untranslated. Internal links still target English headings. “将四台 Ryzen™ AI Halo 组建集群” and “397B 参数的模型” read awkwardly."
     },
     "playbooks/supplemental/clustering-rccl-4-node/playbook.json": {
-      "source_sha256": "d3ffde38033082c4534c9391f9f1b9060b7726bfa272e40327084d7491da5f75",
+      "source_sha256": "8168fa500a446ca808bc0b4f8dbe524e95550fd295a9aa28e26407239cd1d075",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Title omits 'Clustering' verb nuance but meaning clear; otherwise accurate and fluent."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues."
     },
     "playbooks/supplemental/clustering-rccl/README.md": {
       "source_sha256": "d3b5f115cda5c5a7f0f0366ffd9757f2706ab4557157153b52d60cd4e975d440",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/URLs intact; one anchor link retains English fragment (#step-2...) unlike others translated."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 89,
+      "quality_issues": "The GitHub notice remains untranslated. English anchors no longer match translated headings. “playbook” remains English, and machine labels alternate between “Machine 1” and “机器 1”."
     },
     "playbooks/supplemental/clustering-rccl/playbook.json": {
-      "source_sha256": "60283457be48555d937f4b6666392b8058308d4676fdac87b521d90dbbb72db1",
+      "source_sha256": "54d1d3f141b99455344842590702e83a98a0301179af814c1349f62d1d18966d",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 88,
-      "quality_issues": "RCCL mislinked to devices rather than clustering method; slight meaning shift but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "Accurate and complete. The subtitle’s “使用……通过……” construction is slightly cumbersome."
     },
     "playbooks/supplemental/clustering-rpc-server-4-node/README.md": {
       "source_sha256": "28ff8bdcaae7c755f96d5aa1edceeb0b03cd8094b9e19b67a786b8068730a1d7",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Accurate, fluent; minor inconsistency: half-width punctuation (commas/colons) used in later sections instead of full-width."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 91,
+      "quality_issues": "GitHub notice remains untranslated; English fragment links no longer match Chinese headings. “Playbook” is inconsistently localized, and “交互式提示词界面” mischaracterizes the terminal prompt."
     },
     "playbooks/supplemental/clustering-rpc-server-4-node/playbook.json": {
-      "source_sha256": "06c191611452d98a028f5536b5ad4e6a5aba2a2d9f1ef27ba0aae7e92d8ebea6",
+      "source_sha256": "1ff1f7070ef4579558217d078cb064b3a6b5b70a352f6f4d9a13429968dde098",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 78,
-      "quality_issues": "Title omits 'with RPC'; otherwise accurate and fluent."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues."
     },
     "playbooks/supplemental/clustering-rpc-server/README.md": {
       "source_sha256": "af52b074291180cfe6a3fc35b23033f7ad22fc878df5ecd7e11bb9466ca717ba",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 94,
-      "quality_issues": "Minor inconsistency: 'Machine 1/2' left untranslated in some linux sections vs '机器1/2' elsewhere. Otherwise accurate, fluent, code intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 92,
+      "quality_issues": "The GitHub preview notice remains untranslated. English link fragments no longer match Chinese headings. “提示词界面” mislabels the interactive command prompt."
     },
     "playbooks/supplemental/clustering-rpc-server/playbook.json": {
-      "source_sha256": "e9c91738096d41b5c97dbd4ab196f2f18c5faa8a036d95b4dda0e05cabc28444",
+      "source_sha256": "019feb30cb01074c324d76123d3c4233f676c002f73f0fe6e55505311eca26dc",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 86,
-      "quality_issues": "\"RPC server\" left partly untranslated; otherwise accurate and fluent."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 97,
+      "quality_issues": "Accurate and complete. “搭建分布式推理” is slightly awkward; “配置分布式推理” would be more idiomatic."
     },
     "playbooks/supplemental/cvml/README.md": {
       "source_sha256": "31c69cc98e43387d9e01f96afdae1c5a2378af9f9f0e773d4e9febc2d84e0bdb",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Accurate, fluent, code/URLs intact; minor inconsistency: half-width commas/periods in Next Steps section; mixed 'feature' as 特性/功能."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The GitHub notice and image alt text remain untranslated. Two internal links target English headings that no longer exist. “安装前置条件” should be “安装必备软件”."
     },
     "playbooks/supplemental/cvml/playbook.json": {
-      "source_sha256": "3490a3efa6618aae771f335ce7f8d2e7a02f1322e862f1d0bfada1614059a02b",
+      "source_sha256": "7f649b8de830c536c68f3d9bba823bc465bb5b39b666fb1d6acb43deffcf00ce",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 93,
-      "quality_issues": "Accurate, fluent; brand terms and SDK intact; minor stylistic nuance only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues found."
     },
     "playbooks/supplemental/deepseek-v4-flash-ds4/README.md": {
       "source_sha256": "6c76c42a5c90a975e6990f19305cd0e635b82677a5c2da607ca298005e948609",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 88,
-      "quality_issues": "284亿/13亿should be 2840亿/130亿 (billion mistranslated); 'ROCm™ software' left untranslated awkwardly. Otherwise fluent and accurate."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 89,
+      "quality_issues": "The GitHub notice and image alt text remain untranslated. Chinese punctuation is inconsistent, and “放入单个节点” awkwardly describes fitting within a node’s memory."
     },
     "playbooks/supplemental/deepseek-v4-flash-ds4/playbook.json": {
-      "source_sha256": "784f8f8900c33bdc39d196872643334dc0fd9d3e100b25f08c6d343df6f5ec4a",
+      "source_sha256": "636118efa71733ae7e455790b7716fd7b26b17a621cd397af81d84b1d59fe4b2",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, terms and brand names intact; minor stylistic only."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues."
     },
     "playbooks/supplemental/gaia-agents/README.md": {
       "source_sha256": "d049112db76577f0e52744e0c943852e61d41990963838bc3769bcfac312fa81",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/URLs/tags intact. Minor: 'size enrichment' rendered as '容量增强' slightly imprecise."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The GitHub preview notice remains untranslated. “设置内存配置” is redundant, “综合成一条推荐” is awkward, and the checklist calls a helper method a function."
     },
     "playbooks/supplemental/gaia-agents/platform.md": {
       "source_sha256": "0aa409f73352dbe5489bcbff783403a39bd4049ae44238f8ce107165f02cf43c",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 94,
-      "quality_issues": "Accurate, fluent, code/brands intact. 'Hardware Advisor Agent' left untranslated, minor consistency nit."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "“所需的” slightly strengthens “expected” to “required.” Otherwise accurate and fluent, with links, identifiers, and formatting preserved."
     },
     "playbooks/supplemental/gaia-agents/playbook.json": {
-      "source_sha256": "77635fa5fb0237cf64b9e5f005d9ecccc847261b23ef6891106614b4998d2040",
+      "source_sha256": "f1c15d6c0d1f70e40f4959ec3153804e7201cc12cfa2e64de7bbe19815043556",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate and fluent; minor stylistic nit with '本地化' vs '本地运行'."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "None."
     },
     "playbooks/supplemental/github-slack-development-digest/README.md": {
       "source_sha256": "1c162779b293628f3be365e681cf60d54e3590c509b3503576ee6fa9d94df917",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Minor inconsistency: 'playbook' rendered as both 剧本 and 实践指南; otherwise accurate, fluent, code/tags intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The GitHub-only notice remains untranslated. “Condenser” alternates with “压缩器”; “小循环” and “公布工具” read awkwardly."
     },
     "playbooks/supplemental/github-slack-development-digest/platform.md": {
       "source_sha256": "4a8da06a7d980811c2f8aa3f14f62b49e48aff6aa7282006d5b96f0994af1cc6",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/URLs/terms intact. 'playbook' left untranslated but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 97,
+      "quality_issues": "“在开始本操作手册之前” awkwardly suggests starting a manual rather than executing its steps. A line break also splits “智能体服务器环境”."
     },
     "playbooks/supplemental/github-slack-development-digest/playbook.json": {
-      "source_sha256": "cadcc4c2759529b84bb584e85da64cc523c0c62169dfd507e173c9a406fcefa2",
+      "source_sha256": "227d5cb694dd28d470d8759ab3c1c75cffe60b06be3a0eae274cf6fc7b107f34",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 88,
-      "quality_issues": "Inconsistent translation of 'Agent Canvas' (智能体画布 vs untranslated Agent Canvas) within same text."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The title translates the product name “Agent Canvas” as “智能体画布,” while the description correctly retains the brand name."
     },
     "playbooks/supplemental/hermes-lemonade-server/README.md": {
-      "source_sha256": "1444ba3d7be38b361e9735089684339dd7a03269b1151ca1b95d585c23ced403",
+      "source_sha256": "96ed822dadd824fa87c396c381a0d2c800d1bd131cf31b87dabc7a5b123664d1",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
       "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/URLs intact. Minor: 'Setting the Memory Configuration' mistranslated as 内存 (memory/RAM) vs persistent memory context."
+      "quality_issues": "English Podman anchors no longer match the translated heading. “未合并” includes closed pull requests; “沙箱” shifts to “沙盒,” and “关于你是谁的持久记忆” sounds unnatural."
     },
     "playbooks/supplemental/hermes-lemonade-server/playbook.json": {
-      "source_sha256": "01c5c2cb48e2aaa834ee14c048274f1ae6a397d31e6180a941fb0f0202e680ea",
+      "source_sha256": "ee566e209ac62529bfd653a29c4c539679c75ebc079b118b38650aa9169d92dd",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Inconsistent rendering: 'Hermes 智能体' vs 'Hermes Agent 自主'; minor redundancy but accurate overall."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues. The translation is accurate and natural, preserves both product names, and clearly conveys Lemonade Server’s role as the local AI backend."
     },
     "playbooks/supplemental/lemonade-getting-started/README.md": {
       "source_sha256": "69b911e273fc0a41e1ae5784fafdcec53cbc23394f4835187d4361276146c48d",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Excellent translation; minor inconsistency: 'flashcard' rendered as both 闪卡 and 抽认卡. Code, URLs, tags intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 93,
+      "quality_issues": "The GitHub preview notice remains untranslated. Later sections use half-width punctuation and switch from 闪卡 to 抽认卡. The heading 安装软件前提条件 reads awkwardly."
     },
     "playbooks/supplemental/lemonade-getting-started/platform.md": {
       "source_sha256": "091ccd8efa90e078a5d740aac0e40d742ad91f5898d0de9e1574d62e6778ec17",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
       "quality_score": 98,
-      "quality_issues": "Accurate, fluent, terminology and code blocks intact; no notable issues."
+      "quality_issues": "“本手册所假定的预装软件” and “硬件目标” sound slightly literal. Technical details, paths, version numbers, and brand names are preserved."
     },
     "playbooks/supplemental/lemonade-getting-started/playbook.json": {
-      "source_sha256": "cbc16ac27ea4b0c5497f7edd6c6390c75afe9ebd13ca2d6ac4efbf53068e5ebc",
+      "source_sha256": "41d0fb7b23584afd7fece1358909108fa00da1390909782482a2587ec325e88b",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate and fluent; brand terms intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues."
     },
     "playbooks/supplemental/llama-factory-finetuning/README.md": {
-      "source_sha256": "3d56daa8d9b4252395b59f7dff3b611b000cd977e09da4edaf234ec1b5310535",
+      "source_sha256": "f5ada1c364e9c7afef0f144ce8ea4045e178152dadc4a2dc97afed05ff14412d",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
       "quality_score": 96,
-      "quality_issues": "Accurate, fluent, terminology consistent; code/URLs intact. Minor: 'playbook' rendered variously as 教程/实践指南."
+      "quality_issues": "“运行本操作手册” and “安装软件先决条件” are overly literal; “设置内存配置” is redundant. In the Linux warning, “显存不足” is clearer than “内存不足”."
     },
     "playbooks/supplemental/llama-factory-finetuning/playbook.json": {
-      "source_sha256": "c745f5a9485bd81e4744aa707abf4104dd2dc612161180fb3effb2f6afb19636",
+      "source_sha256": "c42beb302fa441eece7f9996024c576d50736561904a066d6b3513d191c6ea22",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Inconsistent brand naming: LLaMA-Factory vs LLaMA Factory; otherwise accurate and fluent."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "None."
     },
     "playbooks/supplemental/ollama-getting-started/README.md": {
       "source_sha256": "b133d521254cda57f01bcf5009b654aa118a0ef804e173bd8d875d59d7df3bd8",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/URLs intact. Untranslated prompt example string acceptable as literal input."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 93,
+      "quality_issues": "The GitHub warning and image alt text remain untranslated. “模型仓库” is clearer than “注册表” for registry; “设置内存配置” is redundant."
     },
     "playbooks/supplemental/ollama-getting-started/playbook.json": {
-      "source_sha256": "161bc0d7dbd6d1fafd1348292b583cbc05ad3c24cc7ac6b4e712deb112a034ce",
+      "source_sha256": "92862019cd1077a7ba9b6725132bdfdbcc20534620b1b746312a73df82cf46d5",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, terminology intact. Minor: em-dash spacing stylistic."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "None."
     },
     "playbooks/supplemental/open-webui-chat/README.md": {
-      "source_sha256": "333176132810cec130f9c2208cebbad183b7ad64e1c4de7c7af67eacc75c0791",
+      "source_sha256": "4aaaef0e8b37b06d80e7c3064bdd29e21e762ca9014c0101382af7e5c5b8b3a5",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent translation; code/URLs intact. Minor inconsistency: some UI terms translated, others left English (e.g., Admin Settings)."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 89,
+      "quality_issues": "The GitHub preview notice and image alt text remain untranslated. UI labels switch between Chinese and English, and several sections use half-width punctuation."
     },
     "playbooks/supplemental/open-webui-chat/platform.md": {
-      "source_sha256": "1cc71fc518a4ba7e507047973d835456dc836155b3365f0e7fb64ed1f81d85cb",
+      "source_sha256": "ca53e6080386229b78d8966e4440a27c0e9a4ebdb047be5d4831689ff0c69747",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
       "quality_score": 95,
-      "quality_issues": "Accurate, fluent, all code/URLs/brands intact. Minor: 'playbook' left untranslated but acceptable."
+      "quality_issues": "Half-width punctuation throughout is nonstandard in Chinese prose. “所需” slightly overstates “expected,” and “输入一部分” reads more naturally as “输入的一部分.”"
     },
     "playbooks/supplemental/open-webui-chat/playbook.json": {
-      "source_sha256": "ac23918dfa839eae36700c89aa6cfb5ab769b11818412e276dde94e0333b90c1",
+      "source_sha256": "6e23fc9f60a35dcbc68bf19289de0f4a18347fa81e31fb312370357bf08e68c7",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 90,
-      "quality_issues": "Inconsistent LLM translation (大语言模型 vs LLM); minor but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "None."
     },
     "playbooks/supplemental/openclaw-lemonade-server/README.md": {
-      "source_sha256": "aa345649c6f651372d3a513b3912b218385709cc6dbb76ad399cb38e1f02acab",
+      "source_sha256": "0a8f65695ef8d607b6a93e7afa8bdbeed7837aac2051129bfad89b3e1d638c0f",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Minor inconsistency: 'channel' rendered as both '渠道' and '频道'; otherwise accurate, fluent, code/markup intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 96,
+      "quality_issues": "Discord wording conflates server ownership with administrator access. “设置内存配置” is redundant; “渠道/频道” and “仪表板/控制面板” are inconsistent."
     },
     "playbooks/supplemental/openclaw-lemonade-server/playbook.json": {
-      "source_sha256": "2eda777142172504fcd19bd41e854307b6a71a7e8fe6732970d83aa6a2a364b8",
+      "source_sha256": "2c71bf1b2e8bf335517b5d0b88c9d5fdc54bbea7ce4eb30b6cee06ed78bbcc6d",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate and fluent; minor stylistic phrasing in second sentence."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues."
     },
     "playbooks/supplemental/openhands-getting-started/README.md": {
       "source_sha256": "3c1bf5d316a680c0024e9bc19c2b17422c9a375fe92c80fda391989b56a2eb54",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, terminology consistent; code/URLs/directives intact. Minor: some UI strings left untranslated (acceptable), slight inconsistency playbook/手册."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The GitHub-only IMPORTANT notice remains untranslated. “设置内存配置” is redundant, and “让智能体指向一个项目文件夹” is awkward. Code, URLs, and model identifiers remain intact."
     },
     "playbooks/supplemental/openhands-getting-started/platform.md": {
       "source_sha256": "ac6b6f224435cebeb5596d3e68d7235da3cf27fd91da775e28548d20fa513be2",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/URLs/numbers intact. Minor: 'playbook' left untranslated, acceptable choice."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 97,
+      "quality_issues": "“开始此操作手册” is awkward; “开始执行此操作手册中的步骤” is more natural. “所需” is slightly stronger than “expected.”"
     },
     "playbooks/supplemental/openhands-getting-started/playbook.json": {
-      "source_sha256": "9485797a1467a62ed833c6cc78ee23855a1c12212672956cf6ae8f1a389c9601",
+      "source_sha256": "2556f2410daf98e75e71e69b10a16190f5c475176b38c7060cfc08eb1bca8de4",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent; brand terms intact. Minor style: informal 你的 acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "Accurate and fluent, with all brand terms preserved. Repeating “你的” is slightly awkward."
     },
     "playbooks/supplemental/pytorch-finetuning/README.md": {
-      "source_sha256": "35bac40d77ba3214575bc6a54d332d5799f06edd3f8bd30aeb59888a9e1816b1",
+      "source_sha256": "e095ab8e1e4ea907e2110bede0b205972e3897846b7341693840118c9dea43e4",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, consistent terminology; code/URLs/brands intact. Minor: 'RAM' sometimes rendered '内存' consistent but acceptable; no significant errors."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The GitHub notice remains untranslated. The authentication link no longer matches the translated heading. “安装软件前提条件” is awkward, and “数据集的数据集格式” is redundant."
     },
     "playbooks/supplemental/pytorch-finetuning/playbook.json": {
-      "source_sha256": "97c8d90aaf3d13eef3f88b7d631c8ce50c2876feefe5794778cbeb79cf965483",
+      "source_sha256": "c83199c9bbb1a87a4d25994a48488fb8d61cd7a5fa8d67a87cd0fe7f1cfd2879",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate and fluent; minor inconsistency expanding LLM only in second line."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 99,
+      "quality_issues": "Use full-width Chinese parentheses（LLM）for standard zh-CN typography. Meaning and branding are intact."
     },
     "playbooks/supplemental/pytorch-kernels/README.md": {
-      "source_sha256": "18375fa1e4859330014bb94d805e7e6420bb5bcc627622c8df07a64d3c044dcc",
+      "source_sha256": "0ade64135cbd7ee4adafec7f9fa05a347ed958cdc8a765163396dd8a10e86bc3",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 97,
-      "quality_issues": "Accurate, fluent, terminology consistent; code/URLs/numbers intact. Minor stylistic 演示/演练 inconsistency for 'Walkthrough'."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 89,
+      "quality_issues": "The GitHub preview notice remains untranslated. Chinese prose mixes half-width and full-width punctuation; “安装软件前置条件” is awkward, and “playbook” terminology varies."
     },
     "playbooks/supplemental/pytorch-kernels/platform.md": {
       "source_sha256": "c0fedbe76ab2f3e0008d66137de1b15393f70af2694785ffc467e6b54f170f6a",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/URLs intact; minor: 'Desktop development with C++' is standard VS workload term but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "“所需” slightly overstates “expected.” “依赖安装流程安装” is repetitive; otherwise the translation is accurate and technically faithful."
     },
     "playbooks/supplemental/pytorch-kernels/playbook.json": {
-      "source_sha256": "39f37c85bbdda166acfcb978e443c91ed5f8ff165dc71d9e556c9c823756e448",
+      "source_sha256": "52dfcf040acb7c974f066c0a33faf3ebf8b93c87c66e782bd95c13c7fa1d3e38",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent; brand terms intact. 内核 acceptable but kernel could be 核函数."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues."
     },
     "playbooks/supplemental/speech2speech-translation/README.md": {
-      "source_sha256": "7176945f5cdf33a707d4a31805c21f3f690fa62023aa042c35b7deff25a07b1b",
+      "source_sha256": "327d7b7e58a65a002e13bc2c2ff268216a4650bfb6e3e4736f8b82b8a0bffbc7",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/URLs intact. Minor: 'Removes friction between translation and language barriers' slightly simplified."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 86,
+      "quality_issues": "The GitHub preview notice remains untranslated. Linux setup instructions call shell commands “提示词” instead of “命令.” Half-width punctuation and redundant phrasing reduce fluency."
     },
     "playbooks/supplemental/speech2speech-translation/platform.md": {
       "source_sha256": "594590b98fc8e24d4fc481dea81504dbf8ae3c6ab995e88070d68c50a84839d0",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 96,
-      "quality_issues": "Accurate, fluent, code/numbers/brands intact; minor informal 'you' acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 98,
+      "quality_issues": "“所需” slightly overstates “expected.” “操作手册可离线运行” sounds awkward because it implies that the manual itself runs offline."
     },
     "playbooks/supplemental/speech2speech-translation/playbook.json": {
-      "source_sha256": "cd87a7ce822dfb4548d4f5c25b623dde41ddf7d632c13188393d3f2919dd877e",
+      "source_sha256": "773f4be5c16a8f91e2183cb7e3be70d72399c996c555fcabdf8660b837805069",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate and fluent; 'speech-to-speech' slightly literal but acceptable."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 91,
+      "quality_issues": "Accurate overall, but “构建实时语音到语音翻译” reads awkwardly without a noun such as “系统” after “翻译”."
     },
     "playbooks/supplemental/unsloth-llms-finetuning/README.md": {
-      "source_sha256": "d26986aea36cb1030d15c43b980e1572ef7d8c4eeb7154ac0d646dede425ee84",
+      "source_sha256": "cc4e8f8e4a14b70cf0ac918ff2dbff0047cca57d360b507894abe6bc5c182f86",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 88,
-      "quality_issues": "One line 'Open a terminal and create a venv:' left untranslated; minor stray '好的' added. Code/URLs intact."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 93,
+      "quality_issues": "GitHub preview notice remains untranslated. Two internal links still target English headings. “小批量大小” and “授予你的用户” sound unnatural."
     },
     "playbooks/supplemental/unsloth-llms-finetuning/platform.md": {
       "source_sha256": "4725503ab96b16727c1e8a3be08c917dfee0be41adaad103dd70923785495cb1",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate, fluent; code/numbers/URLs intact. Minor: informal 'you' (你), untranslated 'playbook' acceptable per context."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 96,
+      "quality_issues": "“本手册可离线运行” awkwardly implies the manual itself runs. “所需” slightly overstates “expected” as a requirement."
     },
     "playbooks/supplemental/unsloth-llms-finetuning/playbook.json": {
-      "source_sha256": "ed347c1875b7c220d0485154453a5ce5cae8edb24660dfbae6768d47fa453b1a",
+      "source_sha256": "8e6b4eaf7667452c5b91f021982d65dc72939d6aa47f9f0aedf8ad2423471356",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 72,
-      "quality_issues": "Second line awkward phrasing; trademark symbol misplaced; '™' should follow LLMs/Unsloth not 大语言模型; reads unnaturally."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 96,
+      "quality_issues": "Accurate throughout. “内存高效的微调” is understandable but slightly literal; “以节省内存的方式微调” reads more naturally."
     },
     "playbooks/supplemental/vllm-inference/README.md": {
       "source_sha256": "acc59b7a8652bc6d1269c1bcbf6c4f8bb8beb8956f38d6ea6814510156b1ef0f",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 95,
-      "quality_issues": "Accurate, fluent, code/URLs intact; minor spacing before heading omitted but negligible."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "The GitHub notice remains untranslated. The internal link targets the English heading rather than the Chinese one. “安装软件前置条件” is awkward; “软件准备工作” reads more naturally."
     },
     "playbooks/supplemental/vllm-inference/playbook.json": {
-      "source_sha256": "aa506d474920e6567d19e4462c52b2d3709a20d70b2c19abbe83d8a479735ccc",
+      "source_sha256": "af4c485b63ead8166b0c222230bb9ed0d806e1a33c1552c8fd22a75d38a94587",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 92,
-      "quality_issues": "Accurate and fluent; 'serving' rendered as '服务' slightly less precise in ML context."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 94,
+      "quality_issues": "“运行推理和服务部署” is awkward and shifts “serving” toward deployment. “执行推理并提供推理服务” is more natural and precise."
     },
     "playbooks/supplemental/zenith-getting-started/README.md": {
       "source_sha256": "ce8b1c7f57c6e5e5a1a134643fc1ee5259ba6fe18e1dfd06ac99f293cc6f088e",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
-      "quality_score": 94,
-      "quality_issues": "Minor inconsistency: token translated as both 'token' and '令牌'; slight step-numbering inconsistency (步骤/第X步). Otherwise accurate and fluent."
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 93,
+      "quality_issues": "The GitHub preview notice and screenshot alt text remain in English. “设置内存配置” is redundant, and the Copilot authentication explanation reads too literally."
     },
     "playbooks/supplemental/zenith-getting-started/platform.md": {
       "source_sha256": "9b8968f6d7c4172db852792df8481ae427ebc9c5c16ff39cc60317a35f0b4cc0",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
       "quality_score": 96,
-      "quality_issues": "Accurate, fluent, terminology consistent; code, numbers, URLs, brands intact. Minor stylistic nits only."
+      "quality_issues": "“WSL 与 Ubuntu” suggests separate products rather than Ubuntu under WSL. “playbook” is untranslated, and “创建每用户副本” reads awkwardly."
     },
     "playbooks/supplemental/zenith-getting-started/playbook.json": {
-      "source_sha256": "0ba67dd0de01b7a8a4ca4c1611a32ab18002bf6daf187e471422aca48eef1a04",
+      "source_sha256": "28d0b2a39af024fd2afb7b5a9130ebffe317b206a728ade61370042963b06e31",
       "prompt_version": "3",
-      "model": "Claude-Sonnet-5",
-      "judge_model": "Claude-Opus-4.8",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 97,
+      "quality_issues": "Title punctuation is inconsistent with zh-CN typography: use full-width parentheses around “Project Zenith.” The translation is otherwise accurate and fluent."
+    },
+    "playbooks/supplemental/thenoise-image-edit/README.md": {
+      "source_sha256": "cbffb31c08e10ae4ad6a45ea08805bbbf6dc39fe573cc9dee7bdddb54db864fd",
+      "prompt_version": "3",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
       "quality_score": 93,
-      "quality_issues": "Accurate and fluent; brands intact. Minor: 'Getting Started' rendered as '入门指南' slightly expands title."
+      "quality_issues": "The GitHub preview notice and image alt text remain untranslated. “安装软件前置条件” is awkward, and “本 playbook” is inconsistent with “本指南.”"
+    },
+    "playbooks/dependencies/uv.md": {
+      "source_sha256": "6633eec4c9d73aa4cdcf0597124faabdba5937c22ac85bdb81d3076df0148c4d",
+      "prompt_version": "3",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues. The translation is accurate and fluent; commands, URLs, identifiers, and markup are preserved exactly."
+    },
+    "playbooks/supplemental/thenoise-image-edit/platform.md": {
+      "source_sha256": "6c70412dcbba4f45f608676f7e8253a30ce66b8379145fdb25dcf37821222a78",
+      "prompt_version": "3",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 97,
+      "quality_issues": "“本 playbook” reads awkwardly; “顺利完成且没有报错” is redundant, and “运行所有内容” is overly literal. Commands, paths, URLs, and quantities are preserved."
+    },
+    "playbooks/supplemental/thenoise-image-edit/playbook.json": {
+      "source_sha256": "416dbd511fda3f37415256cf15d4a3b5ccd304642b8478c6c573a8d58540f953",
+      "prompt_version": "3",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "No issues; the translation is accurate, fluent, and preserves all brand terms and model identifiers."
+    },
+    "playbooks/supplemental/microduck-rl/README.md": {
+      "source_sha256": "ad3b4696b9e90d86078ec2036fa0783ba1548e2fc26362e6a0f052f7c14c4e3d",
+      "prompt_version": "3",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 92,
+      "quality_issues": "The GitHub notice remains untranslated, English fragment links no longer match Chinese headings, and terminology varies between 奖励作弊 and 奖励投机."
+    },
+    "playbooks/supplemental/microduck-rl/playbook.json": {
+      "source_sha256": "1757cc6cd4ff69d17c41eee426875776494240711a69f0eb05d5bdfe78fbf00b",
+      "prompt_version": "3",
+      "model": "Claude-Fable-5-2",
+      "judge_model": "GPT-6.2-Astra",
+      "quality_score": 100,
+      "quality_issues": "None."
     }
   }
 }

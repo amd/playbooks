@@ -2,6 +2,7 @@
   "id": "clustering-rpc-server",
   "title": "Clustering Two Ryzen™ AI Halos with RPC",
   "description": "Set up distributed inference using RPC server across two Ryzen™ AI Halo devices with llama.cpp to run 350B+ models",
+  "video": "https://youtu.be/FE1Uyhg5hjw",
   "time": 90,
   "unsupported_platforms": {
     "stx": [

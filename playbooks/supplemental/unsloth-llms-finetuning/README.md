@@ -36,10 +36,10 @@ The example is designed to be practical and easy to modify, so you can use it as
 <!-- @os:end -->
 
 <!-- @os:linux -->
-> **Note:** The fine-tuning techniques in this playbook require a graphics card with at least **24 GB of dedicated GPU memory** and **32 GB of system RAM**.
-> - On Linux, training runs entirely in the graphics card's dedicated VRAM.
+> **Note:** The fine-tuning techniques in this playbook require a graphics card with at least **16 GB of dedicated GPU memory** and **32 GB of system RAM**.
+> - On Linux, training runs in the graphics card's dedicated VRAM.
 > - It does not fall back to shared GPU memory (system RAM) when VRAM runs out.
-> - Cards with less than 24 GB of dedicated VRAM will run out of memory during training on Linux, even if the system has plenty of RAM.
+> - Unsloth moves part of the model to system RAM by itself, which is what lets training fit in 16 GB.
 <!-- @os:end -->
 <!-- @device:end -->
 

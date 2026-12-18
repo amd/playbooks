@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
 
 ### GAIA
 
-GAIA 是 AMD 的开源框架，用于构建在搭载 Ryzen AI 加速功能的 AMD 硬件上本地运行的 AI 智能体。
+GAIA 是 AMD 的开源框架，用于构建在 AMD 硬件上本地运行并借助 Ryzen AI 加速的 AI 智能体。
 
 #### 安装 GAIA
 
@@ -93,13 +93,13 @@ pip install amd-gaia
 
 3. 初始化 GAIA
 
-安装完成后，运行 `gaia init` 以设置 Lemonade Server 并下载模型：
+安装完成后，运行 `gaia init` 来设置 Lemonade Server 并下载模型：
 
 ```bash
 gaia init
 ```
 
-这将安装 Lemonade Server、下载默认模型，并验证设置是否正确。
+这会安装 Lemonade Server、下载默认模型并验证设置。
 
 <!-- @os:linux -->
 <!-- @test:id=verify-lspci-linux timeout=120 hidden=True -->
@@ -287,6 +287,6 @@ fi
 gaia --version
 ```
 
-> **重要提示**：在使用 GAIA 之前，请确保 Lemonade Server 正在运行。GAIA 需要手动启动 Lemonade Server。
+> **重要**：在使用 GAIA 之前，请确保 Lemonade Server 正在运行。GAIA 需要手动启动 Lemonade Server。
 
 有关更多信息，请参阅 [GAIA 文档](https://amd-gaia.ai)。

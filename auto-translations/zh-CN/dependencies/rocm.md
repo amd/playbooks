@@ -11,18 +11,18 @@ SPDX-License-Identifier: MIT
 sudo usermod -a -G render,video $LOGNAME
 ```
 
-**重启系统以应用设置。**
+**重启系统以应用这些设置。**
 ```bash
 sudo reboot
 ```
 
-**在创建的虚拟环境中安装 ROCm。**
-> **注意**：请确保在继续之前虚拟环境已激活。
+**在已创建的虚拟环境中安装 ROCm。**
+> **注意**：继续操作之前，请确保虚拟环境已激活。
 
 <!-- @device:halo_box,halo,grgh -->
 <!-- @test:id=install-rocm timeout=300 setup=activate-venv -->
 ```bash
-python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1151]==10.0.0"
+python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1151]==10.2.0"
 ```
 <!-- @test:end -->
 <!-- @device:end -->
@@ -30,7 +30,7 @@ python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "ro
 <!-- @device:stx -->
 <!-- @test:id=install-rocm timeout=300 setup=activate-venv -->
 ```bash
-python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1150]==10.0.0"
+python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1150]==10.2.0"
 ```
 <!-- @test:end -->
 <!-- @device:end -->
@@ -38,7 +38,7 @@ python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "ro
 <!-- @device:krk -->
 <!-- @test:id=install-rocm timeout=300 setup=activate-venv -->
 ```bash
-python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1152]==10.0.0"
+python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1152]==10.2.0"
 ```
 <!-- @test:end -->
 <!-- @device:end -->
@@ -46,7 +46,7 @@ python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "ro
 <!-- @device:rx7900xt -->
 <!-- @test:id=install-rocm timeout=300 setup=activate-venv -->
 ```bash
-python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1100]==10.0.0"
+python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1100]==10.2.0"
 ```
 <!-- @test:end -->
 <!-- @device:end -->
@@ -54,9 +54,9 @@ python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "ro
 <!-- @device:rx9070xt,r9700 -->
 <!-- @test:id=install-rocm timeout=300 setup=activate-venv -->
 ```bash
-python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1201]==10.0.0"
+python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1201]==10.2.0"
 ```
 <!-- @test:end -->
 <!-- @device:end -->
 
-如需进一步的安装帮助，请参阅 [ROCm 10.0.0 文档](https://rocm.docs.amd.com/en/latest/install/rocm.html)。
+如需更多安装帮助，请参阅 [ROCm 10.2.0 文档](https://rocm.docs.amd.com/en/latest/install/rocm.html)。

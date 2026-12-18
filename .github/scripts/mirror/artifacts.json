@@ -175,39 +175,144 @@
     "sha256": "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7"
   },
   {
-    "group": "lemonade-models-qwen3-4b-hybrid",
-    "dest": "models/lemonade/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/model_jit.bin",
-    "url": "https://huggingface.co/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/resolve/0419b0cb1ddbc6a18014b7fe485998df144689c0/model_jit.bin",
-    "size": 2254576640,
-    "sha256": "9dbd608a4f2407ba9967a03a7b65b37c899fdb99147886ca1fdbf012690a629c"
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/cache/txn_bins.zip",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/cache/txn_bins.zip",
+    "size": 2698025,
+    "sha256": "94fcddf94cb6bc9251e4ea8942fccc5d9d84497d6a1dc29b21b08cf06172de41"
   },
   {
-    "group": "lemonade-models-qwen3-4b-hybrid",
-    "dest": "models/lemonade/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/model_jit.onnx",
-    "url": "https://huggingface.co/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/resolve/0419b0cb1ddbc6a18014b7fe485998df144689c0/model_jit.onnx",
-    "size": 511286,
-    "sha256": "9d7f10e1a239360d9cd5aaf0c4339c5b5f49e67a1eb25f36c2ed2ec9713b2f16"
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM.fconst",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM.fconst",
+    "size": 2208065856,
+    "sha256": "a03ef69516e41c974f0550d20a95e0bcdd81bf8f0b5fa9fd8aa9ccf62246b803"
   },
   {
-    "group": "lemonade-models-qwen3-4b-hybrid",
-    "dest": "models/lemonade/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/model_jit.onnx.data",
-    "url": "https://huggingface.co/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/resolve/0419b0cb1ddbc6a18014b7fe485998df144689c0/model_jit.onnx.data",
-    "size": 2902207232,
-    "sha256": "cd9f3dfce2dc5bd9603b8f0df68ede33bbbff206a7c150ed0941804c2ce31c38"
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM.state",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM.state",
+    "size": 5498,
+    "sha256": "167ee6cd4c75c681c9042ca5f4e09524128d2f6df9c072db593e0ac5d92ed8f7"
   },
   {
-    "group": "lemonade-models-qwen3-4b-hybrid",
-    "dest": "models/lemonade/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/model_jit.pb.bin",
-    "url": "https://huggingface.co/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/resolve/0419b0cb1ddbc6a18014b7fe485998df144689c0/model_jit.pb.bin",
-    "size": 23634,
-    "sha256": "00c0a610998396628adcc0ff00cd8ca599aaab9a7aaf49138863a8140f78ea21"
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_1024_.ctrlpkt",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_1024_.ctrlpkt",
+    "size": 13235016,
+    "sha256": "422eb98d7bef053736c8cbf5533f28a2a69fe2621b8ff5251a05fbebdc0412f3"
   },
   {
-    "group": "lemonade-models-qwen3-4b-hybrid",
-    "dest": "models/lemonade/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/tokenizer.json",
-    "url": "https://huggingface.co/amd/Qwen3-4B-awq-quant-onnx-ryzenai-1.7-hybrid/resolve/0419b0cb1ddbc6a18014b7fe485998df144689c0/tokenizer.json",
-    "size": 11422648,
-    "sha256": "3c3dfe474a8bbe89b0e83627fd9ff784ad71027f12fd8c618708c818e808789d"
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_1024_.meta",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_1024_.meta",
+    "size": 2532560,
+    "sha256": "4e08b5c92ed3517465d90857f70a93d03b8a0fe84af2dae40d63aae35f5861f6"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_2048_.ctrlpkt",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_2048_.ctrlpkt",
+    "size": 13235016,
+    "sha256": "b81c4b77136e37acbef0081d692a5c9bf0e435e3eaecbc8c1757f1482b4efa83"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_2048_.meta",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_2048_.meta",
+    "size": 2532560,
+    "sha256": "2ef63d0c586d10faaa13948b8db898bd7d4eb647adf30e62eac8442026b33107"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_256_.ctrlpkt",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_256_.ctrlpkt",
+    "size": 13127880,
+    "sha256": "254613dd74bfcee37dd796f61fd7f114b5de617b234c1238704b003d39f0c1aa"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_256_.meta",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_256_.meta",
+    "size": 2532558,
+    "sha256": "81a9eab69e92c5e25a1649d9856ea83933b392d2e416ec5b6464ea505603e2d3"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_3072_.ctrlpkt",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_3072_.ctrlpkt",
+    "size": 13235016,
+    "sha256": "b6c4841efa00f5de341fb5e636450e4929c80a923d7a88109d3fea861ff62cbc"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_3072_.meta",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_3072_.meta",
+    "size": 2532560,
+    "sha256": "849b1f88428b6b155faee7826e404120e595013b9a364d527b47c0ef737e9963"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_4096_.ctrlpkt",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_4096_.ctrlpkt",
+    "size": 13235016,
+    "sha256": "6fed330f40ec9617d380b38b9bf6ea74551dd1d76eeca91f8c0bb92caf2438da"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_4096_.meta",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_4096_.meta",
+    "size": 2532560,
+    "sha256": "37421d4414aa5b26026a8d6328f0a70bd38b6dd2fa9461f5c9a1c976e5301943"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_512_.ctrlpkt",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_512_.ctrlpkt",
+    "size": 13235016,
+    "sha256": "e68b1e844836a86ecf05a4903ea4085957de2639155762852b5136c2000db468"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_512_.meta",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/dd_metastate_Llm_Token_aie2_token_modellayers.0input_layernormMLADFRMSNORM_attention_mask_padded_512_.meta",
+    "size": 2532558,
+    "sha256": "10a7a13be11a5d4a87970d191cccf524e53ed643dea1a74779fa8b00444ffe0c"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/model.bin",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/model.bin",
+    "size": 2222366208,
+    "sha256": "fd2d801926970dd0472509c36d5dd3fa34663668a90b2dde6e816b99270ac494"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/model.onnx",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/model.onnx",
+    "size": 1155581,
+    "sha256": "70b0848c5c2b1501f02c738610211111e2f343c29e8e6efd02653c03e217127c"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/model.onnx.data",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/model.onnx.data",
+    "size": 803667968,
+    "sha256": "1458ac165a06992a2572af9ec0ce02185c611bf36d236c3052263d6992176f72"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/model.pb.bin",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/model.pb.bin",
+    "size": 31205,
+    "sha256": "72cc36eeea196b4192b40a2c5791500f042f36ad5f080800cc07da3d3456a5fa"
+  },
+  {
+    "group": "lemonade-models-qwen3-4b-npu",
+    "dest": "models/lemonade/amd/Qwen3-4B_rai_1.9.0_npu/tokenizer.json",
+    "url": "https://huggingface.co/amd/Qwen3-4B_rai_1.9.0_npu/resolve/eb0abd3e762d0af6529ec233a9a84569f167c93e/tokenizer.json",
+    "size": 11422650,
+    "sha256": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"
   },
   {
     "group": "hf-datasets-english-quotes",

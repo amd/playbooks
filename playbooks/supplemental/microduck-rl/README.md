@@ -42,11 +42,12 @@ The clip below is a fully trained policy: the robots stay upright and track thei
 
 ### Hardware
 
-Run this playbook on Linux with one of these AMD GPUs. Both were used to verify the tutorial this playbook is built from.
+Run this playbook on Linux with one of these AMD GPUs.
 
 | Playbook device | Product | Architecture |
 |---|---|---|
 | `r9700` | AMD Radeon™ 9000 Series Graphics (AI Pro R9700) | `gfx1201` |
+| `rx9070xt` | AMD Radeon™ RX 9070 XT | `gfx1201` |
 | `halo` | AMD Ryzen™ AI Max+ (Strix Halo) | `gfx1151` |
 | `w7900` | AMD Radeon™ PRO W7900 | `gfx1100` |
 

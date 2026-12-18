@@ -123,7 +123,7 @@ pip install transformers==4.57.1 safetensors==0.6.2 accelerate sentencepiece pro
 <!-- @os:linux -->
 <!-- @test:id=install-deps timeout=300 setup=activate-venv -->
 ```bash
-pip install transformers safetensors accelerate sentencepiece protobuf modelscope
+pip install transformers==5.10.1 safetensors accelerate sentencepiece protobuf modelscope
 ```
 <!-- @test:end -->
 <!-- @os:end -->
@@ -141,7 +141,7 @@ pip install transformers==5.10.1 safetensors accelerate sentencepiece protobuf m
 <!-- @os:linux -->
 <!-- @test:id=install-deps timeout=300 setup=activate-venv -->
 ```bash
-pip install "transformers>=5.9.0" safetensors accelerate sentencepiece protobuf modelscope
+pip install transformers==5.10.1 safetensors accelerate sentencepiece protobuf modelscope
 ```
 <!-- @test:end -->
 <!-- @os:end -->

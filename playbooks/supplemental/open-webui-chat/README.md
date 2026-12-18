@@ -138,7 +138,7 @@ Before installing Open WebUI, make sure the models you want to use are downloade
 
 <!-- @os:windows -->
 <!-- @device:halo,grgh,stx,krk -->
-<!-- @prereq:lemonade-models-qwen3-4b-hybrid -->
+<!-- @prereq:lemonade-models-qwen3-4b-npu -->
 <!-- @test:id=openwebui-lemonade-multimodal-smoke-windows timeout=1800 hidden=True -->
 ```powershell
 $ErrorActionPreference = "Stop"
@@ -161,7 +161,7 @@ try {
   # Verify required models are present + downloaded
   $parsed = $modelsJson | ConvertFrom-Json
   $required = @(
-    "Qwen3-4B-Hybrid",
+    "Qwen3-4B-NPU",
     "Qwen3.5-4B-GGUF",
     "SDXL-Turbo"
   )
@@ -174,7 +174,7 @@ try {
 
   # Chat completion smoke test (LLM)
   $chatBody = @{
-    model = "Qwen3-4B-Hybrid"
+    model = "Qwen3-4B-NPU"
     messages = @(@{ role = "user"; content = "Reply with exactly: OK" })
     temperature = 0
     max_tokens = 500
@@ -827,7 +827,7 @@ Now, you're all set up. Let's look at three interesting things to do.
 ### Activity 1: Chat with a Local LLM
 <!-- @os:windows -->
 <!-- @device:halo,grgh,stx,krk -->
-1. Click the dropdown menu in the top-left of the interface. This will display the Lemonade models you have installed. Select one to proceed. (example: `Qwen3-4B-Hybrid`).
+1. Click the dropdown menu in the top-left of the interface. This will display the Lemonade models you have installed. Select one to proceed. (example: `Qwen3-4B-NPU`).
 
     <p align="center">
       <img src="assets/model_selection.png" alt="Model Selection" width="600"/>

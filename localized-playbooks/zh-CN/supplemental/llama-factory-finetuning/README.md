@@ -43,7 +43,7 @@ SPDX-License-Identifier: MIT
 - 时长：运行本手册大约需要 60 分钟（具体取决于你的模型/数据集大小以及网络速度）。
 - 有关更多信息，请参阅 [LLaMA Factory GitHub](https://github.com/hiyouga/LlamaFactory)。
 
-<!-- @device:halo_box,halo,stx,krk -->
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
 
 <!-- @require:memory-config -->
@@ -56,6 +56,8 @@ SPDX-License-Identifier: MIT
 <!-- @device:end -->
 
 ## 安装软件先决条件
+
+<!-- @prereq:hf-models-qwen3-4b-instruct-2507 -->
 
 <!-- @os:linux -->
 <!-- @test:id=python-prereqs-check timeout=120 hidden=True -->
@@ -90,7 +92,7 @@ source llamafactory-env/bin/activate
 <!-- @setup:id=activate-venv command="source llamafactory-env/bin/activate" -->
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 **授予你的用户访问 GPU 设备的权限**（需要注销并重新登录才能生效）：
 
 ```bash
@@ -120,7 +122,7 @@ llamafactory-env\Scripts\activate
 <!-- @setup:id=activate-venv command="llamafactory-env\Scripts\activate" --> 
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 <!-- @test:id=create-venv timeout=120 -->
 ```powershell
 python -m venv llamafactory-env
@@ -195,7 +197,7 @@ pip install -r requirements/metrics.txt --break-system-packages
 <!-- @test:end --> 
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 <!-- @test:id=install-llamafactory timeout=900 setup=activate-venv -->
 ```bash
 git clone --depth 1 https://github.com/hiyouga/LlamaFactory.git

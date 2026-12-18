@@ -16,21 +16,21 @@ SPDX-License-Identifier: MIT
 
 ## 概述
 
-AMD ROCm™ 软件和 PyTorch 技术栈共同构建了一个统一的设备端 AI 生态系统。它支持 Windows 和 Linux，并官方支持包括 Ryzen™ AI APU 和 Radeon™ GPU 在内的多种设备。
+AMD ROCm™ 软件与 PyTorch 技术栈共同构建了一个面向端侧 AI 的统一生态系统。它同时适用于 Windows 和 Linux,并为包括 Ryzen™ AI APU 和 Radeon™ GPU 在内的多种设备提供官方支持。
 
-本手册将教你如何完全在端侧运行低延迟、富有表现力且私密的语音到语音翻译。
+本 playbook 将教你如何完全在边缘端运行低延迟、富有表现力且私密的语音到语音翻译。
 
 ## 你将学到什么
 
 - 如何搭建语音到语音环境
 - 如何编写 Python 代码来加载和使用语音到语音模型
-- 如何运行和体验 Gradio UI
+- 如何运行并体验 Gradio UI
 
-## 为什么要使用实时语音到语音翻译？
+## 为什么要使用实时语音到语音翻译?
 
-- 消除翻译和语言之间的障碍
-- 无需尴尬停顿即可传达语气、情感和意图
-- 实现全球协作和更快的决策制定
+- 消除翻译与语言障碍带来的阻碍
+- 传达语气、情感和意图,没有尴尬的停顿
+- 促进全球协作,加快决策速度
 
 <!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
@@ -40,18 +40,18 @@ AMD ROCm™ 软件和 PyTorch 技术栈共同构建了一个统一的设备端 A
 
 <!-- @device:halo_box -->
 ## 检查软件更新
-> **注意**：如果未安装 VS Code，你可以通过 Ryzen AI Developer Center 进行安装。
+> **注意**:如果尚未安装 VS Code,你可以通过 Ryzen AI Developer Center 进行安装。
 
 <!-- @require:software-update -->
 <!-- @device:end -->
 
-## 安装软件前置依赖
+## 安装软件先决条件
 
 ### 创建虚拟环境
 
 <!-- @os:linux -->
 <!-- @device:halo_box -->
-在 Linux 上，打开终端并运行以下命令，创建一个已预装 ROCm+Pytorch 的 venv：
+在 Linux 上,打开终端并运行以下提示词,创建一个已预装 ROCm+Pytorch 的 venv:
 
 <!-- @test:id=create-venv timeout=300 -->
 ```bash
@@ -65,13 +65,13 @@ source s2st-env/bin/activate
 <!-- @device:end -->
 
 <!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
-**授予你的用户访问 GPU 设备的权限**（需要注销并重新登录才能生效）：
+**授予你的用户访问 GPU 设备的权限**(注销后重新登录方可生效):
 
 ```bash
 sudo usermod -aG render,video $LOGNAME
 ```
 
-在 Linux 上，打开终端并运行以下命令，创建一个 venv：
+在 Linux 上,打开终端并运行以下提示词来创建 venv:
 
 <!-- @test:id=create-venv timeout=300 -->
 ```bash
@@ -87,7 +87,7 @@ source s2st-env/bin/activate
 
 <!-- @os:windows -->
 <!-- @device:halo_box -->
-在 Windows 上，在你选择的目录中打开终端，并按照以下命令创建一个已预装 ROCm+Pytorch 的 venv：
+在 Windows 上,在你选择的目录中打开终端,并按照以下命令创建一个已预装 ROCm+Pytorch 的 venv:
 
 <!-- @test:id=create-venv timeout=180 -->
 ```bash
@@ -97,13 +97,13 @@ s2st-env\Scripts\activate
 <!-- @test:end -->
 <!-- @setup:id=activate-venv command="s2st-env\Scripts\activate" -->
 
-> **提示**：Windows 用户在运行某些 PowerShell 命令之前，可能需要修改其 PowerShell 执行策略（例如
-> 将其设置为 RemoteSigned 或 Unrestricted）。
+> **提示**:Windows 用户可能需要先修改 PowerShell 执行策略(例如
+> 将其设置为 RemoteSigned 或 Unrestricted),然后才能运行某些 Powershell 命令。
 
 <!-- @device:end -->
 
 <!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
-在 Windows 上，在你选择的目录中打开终端，并按照以下命令创建一个 venv：
+在 Windows 上,在你选择的目录中打开终端,并按照以下命令创建 venv:
 
 <!-- @test:id=create-venv timeout=180 -->
 ```bash
@@ -113,13 +113,13 @@ s2st-env\Scripts\activate
 <!-- @test:end -->
 <!-- @setup:id=activate-venv command="s2st-env\Scripts\activate" -->
 
-> **提示**：Windows 用户在运行某些 PowerShell 命令之前，可能需要修改其 PowerShell 执行策略（例如
-> 将其设置为 RemoteSigned 或 Unrestricted）。
+> **提示**:Windows 用户可能需要先修改 PowerShell 执行策略(例如
+> 将其设置为 RemoteSigned 或 Unrestricted),然后才能运行某些 Powershell 命令。
 
 <!-- @device:end -->
 <!-- @os:end -->
 
-### 安装基本依赖项
+### 安装基础依赖项
 
 <!-- @device:rx7900xt,rx9070xt,r9700 -->
 <!-- @require:driver -->
@@ -130,7 +130,7 @@ s2st-env\Scripts\activate
 
 ### 其他依赖项
 
-使用 pip 安装 m4t 依赖项：
+使用 pip 安装 m4t 依赖项:
 <!-- @test:id=install-deps timeout=300 setup=activate-venv -->
 ```bash
 pip install transformers==5.10.1 safetensors==0.6.2 tiktoken==0.12.0 accelerate soundfile==0.13.1 sentencepiece protobuf gradio "scipy>=1.15.3"
@@ -203,39 +203,39 @@ for script in ["infer.py", "gradio_demo.py", "lang_list.py"]:
 <!-- @test:end -->
 
 
-## 搭建语音到语音演示
+## 设置语音到语音演示
 
 #### 了解 seamless-m4t-v2
 
-请查看 Hugging Face 上的[模型卡片](https://huggingface.co/facebook/seamless-m4t-v2-large/tree/main)以获取更多信息。
-以下是语音到语音模型的技术架构：
+如需了解更多信息,请查看 Hugging Face 上的[模型卡片](https://huggingface.co/facebook/seamless-m4t-v2-large/tree/main)。
+以下是语音到语音模型的技术架构:
 <p align="center">
   <img src="assets/seamlessm4t_arch.svg" alt="m4t arch" width="600"/>
 </p>
 
 #### 下载脚本
 
-本手册包含可直接使用的脚本。请将它们全部下载到你所创建的环境所在的同一目录中。
+本 playbook 包含可直接使用的脚本。请将它们全部下载到同一目录中。
 
-| 脚本 | 描述 | 用法 |
+| 脚本 | 说明 | 用法 |
 |--------|-------------|-------|
-| [infer.py](assets/infer.py) | 基础 LLM 文本生成 | `python infer.py` |
-| [input1.wav](assets/input1.wav) | 示例音频文件 | 无 |
-| [lang_list.py](assets/lang_list.py) | 语言支持文件 | 无 |
-| [gradio_demo.py](assets/gradio_demo.py) | 直观的语音翻译 UI | `python gradio_demo.py --no-share` |
+| [infer.py](assets/infer.py) | 对音频文件进行语音到语音翻译 | `python infer.py` |
+| [input1.wav](assets/input1.wav) | 示例音频文件 | 不适用 |
+| [lang_list.py](assets/lang_list.py) | 语言支持文件 | 不适用 |
+| [gradio_demo.py](assets/gradio_demo.py) | 用于语音翻译的直观 UI | `python gradio_demo.py --no-share` |
 
 
 ### 从 infer.py 开始
 
-要执行该脚本，请运行 
+要执行该脚本,请运行 
 ```bash
 python infer.py
 ```
-> **注意**：你可能会看到一些警告，这是正常现象。
+> **注意**:你可能会看到一些警告。这属于正常现象。
  
   
-#### 代码说明
-**代码片段 1：导入所需的依赖项**
+#### 代码讲解
+**代码片段 1:导入必要的依赖项**
 
 ```python 
 import os
@@ -262,9 +262,9 @@ MODEL_ID = "facebook/seamless-m4t-v2-large"
 TARGET_SAMPLE_RATE = 16_000
 ```
 
-**代码片段 2：从 HuggingFace 加载模型**
+**代码片段 2:从 HuggingFace 加载模型**
 
-此函数接收一个模型 ID，并在模型尚未下载的情况下下载该模型。然后，它会返回处理器和模型，供下一个函数使用。
+该函数接收一个模型 ID,如果模型尚未下载则进行下载。随后它会返回 processor 和 model,供下一个函数使用。
 ```python
 def load_model(model_id: str, device: torch.device):
     start = time.time()
@@ -283,9 +283,9 @@ def load_model(model_id: str, device: torch.device):
     return processor, model
 ```
 
-**代码片段 3：输入音频片段 .wav 文件并进行预处理**
+**代码片段 3:输入 .wav 音频片段并对其进行预处理**
 
-此函数会加载音频片段，并将其重采样为目标采样率。
+该函数加载音频片段,并将其重采样至目标采样率。
 ```python
 def preprocess_audio(audio_path: str, target_sr: int = TARGET_SAMPLE_RATE) -> torch.Tensor:
 
@@ -305,9 +305,9 @@ def preprocess_audio(audio_path: str, target_sr: int = TARGET_SAMPLE_RATE) -> to
     return audio
 ```
 
-**代码片段 4：运行推理**
+**代码片段 4:运行推理**
 
-此函数使用模型运行推理，并返回生成的输出。
+该函数使用模型运行推理,并返回生成的输出。
 ```python
 def run_inference(model, processor, audio: torch.Tensor, device: torch.device, target_lang: str = DEFAULT_TARGET_LANGUAGE):
 
@@ -335,9 +335,9 @@ def run_inference(model, processor, audio: torch.Tensor, device: torch.device, t
     return audio_array, elapsed
 ```
 
-**代码片段 5：保存翻译后的文件**
+**代码片段 5:保存翻译后的文件**
 
-此函数将音频数组保存为 .WAV 文件。
+该函数将音频数组保存为 .WAV 文件。 
 ```python
 def save_audio(audio_array: np.ndarray, output_path: str, sample_rate: int):
     if np.issubdtype(audio_array.dtype, np.floating):
@@ -400,19 +400,23 @@ echo "PASS: infer.py created out1.wav successfully"
 <!-- @test:end --> 
 <!-- @os:end -->
 
-### 运行 Gradio UI 演示：
+### 运行 Gradio UI 演示:
 
-现在你已经运行了一个基础脚本示例，接下来的说明将提供一个实用的 UI，它基于我们已编写的代码构建，使实时语音到语音翻译变得轻松简单。
+现在你已经运行了一个基础脚本示例,下面的说明将提供一个实用的 UI,它建立在我们已编写的代码之上,让实时语音到语音翻译变得轻松简单。
 
 #### 在本地运行 Gradio
 
 ```bash
-python ./gradio_demo.py --no-share
+python gradio_demo.py --no-share
 ```
-然后，在你的浏览器中打开 `http://127.0.0.1:7860` 即可访问该 UI。
+然后,在网页浏览器中打开 `http://127.0.0.1:7860` 以访问该 UI。
+
+在 **Input Speech** 下,你可以通过麦克风录音,也可以上传音频
+文件,例如你之前下载的 `input1.wav` 示例文件;如果
+机器没有麦克风,这会很有用。选择目标语言,然后点击 **Translate**。
 
 
-### Gradio UI 示例：
+### Gradio UI 示例:
 
 <p align="center">
   <img src="assets/gradio.png" alt="gradio UI" width="600"/>
@@ -531,12 +535,12 @@ PY
 
 ## 后续步骤
 
-- 混合搭配数十种语言，实现快速翻译。
-- 与他人分享你的演示：添加 --share 可创建一个公开链接，供任何人远程访问，或使用 Hugging Face Spaces 进行永久部署
+- 在数十种语言之间自由组合,实现快速翻译。 
+- 与他人分享你的演示:添加 `--share` 以创建任何人都可以远程访问的公开链接,或使用 Hugging Face Spaces 进行永久部署
 
 ## 资源
 
-以下是一些了解语音到语音翻译的更多资源：  
-* 代码仓库地址 https://huggingface.co/facebook/seamless-m4t-v2-large 
+以下是一些可帮助你进一步了解语音到语音翻译的其他资源:  
+* 代码仓库地址:https://huggingface.co/facebook/seamless-m4t-v2-large 
 * 与“Seamless: Multilingual Expressive and Streaming Speech Translation”相关的学术研究
-* Gradio 分享与部署：[分享你的应用指南](https://www.gradio.app/guides/sharing-your-app) 和 [部署到 Hugging Face Spaces](https://shafiqulai.github.io/blogs/blog_5.html)
+* Gradio 分享与部署:[分享你的应用指南](https://www.gradio.app/guides/sharing-your-app)和[部署到 Hugging Face Spaces](https://shafiqulai.github.io/blogs/blog_5.html)

@@ -25,15 +25,16 @@ playbooks. Each `<locale>/` subtree mirrors the layout of the top-level
 flowchart TD
   PR["PR merged to main (changes under playbooks/**)"] --> WF["translate-playbooks.yml"]
   Dispatch["On-demand backfill (workflow_dispatch: playbook + locales)"] --> WF
+  Weekly["Weekly full zh-CN check (schedule)"] --> WF
   WF --> DETECT["Detect: which playbook(s) changed + did dependencies change?"]
   DETECT --> ENGINE["translate_playbook.py on a self-hosted runner"]
   ENGINE --> MASK["Mask code blocks, @-tags, links, image paths"]
   MASK --> MODEL["LLM translates PROSE only"]
-  MODEL --> GATE{"Structural gate: code fences and @-tags match English?"}
+  MODEL --> GATE{"Structural gate: code fences, @-tags and headings match English?"}
   GATE -- no --> RETRY["Retry (incl. auto re-attempts); if still bad, skip file + open issue"]
   GATE -- yes --> SCORE["Independent judge model scores 0-100"]
   SCORE --> WRITE["Write auto-translations/<locale>/... + record score in translation_accuracy.json"]
-  WRITE --> PUSH["Direct-push to the repo (skip ci)"]
+  WRITE --> PUSH["Push to the l10n/translations branch + open or update the translation PR"]
   PUSH --> SITE["Website serves: localized-playbooks > auto-translations > English"]
 ```
 
@@ -42,6 +43,15 @@ The [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml)
 workflow runs when:
 - **A PR merges to `main`** touching `playbooks/**` (a new or edited playbook, or
   a changed shared dependency file). This is the maintenance path.
+- **Every Monday** (`schedule`, 03:17 UTC), over all playbooks and dependencies in
+  zh-CN. A push run translates only the playbooks its own push changed, and a
+  newer push cancels a running one, so a playbook merged just before another can
+  be skipped. The weekly run catches it; to translate it sooner, dispatch the
+  workflow for that playbook. Files that are already current in
+  `translation_accuracy.json` are skipped, so a quiet week costs about a minute
+  of runner time. Repeated failures are added as comments on the open
+  "Automated translation failed" issue instead of opening a new issue for each
+  failed run.
 - **On-demand backfill** via *Run workflow* (`workflow_dispatch`) - optionally
   for one playbook, otherwise **all** playbooks; defaults to zh-CN. Pass a
   comma-separated `locales` list, or `all` for all 30 languages. This fires the same
@@ -54,8 +64,9 @@ playbook(s). If any `playbooks/dependencies/*.md` changed, it also retranslates
 the shared dependency content (used by the `@require`/`@setup` dropdowns).
 
 ### 3. Translate (prose only) on a self-hosted runner
-The job runs on a self-hosted runner labeled `translation` so it can reach the
-configured LLM API endpoint while the repository stays public. For each file,
+The job runs on a self-hosted runner from the OrchestrAI pool (the label in the
+`ORCHESTRAI_WAIT_RUNNER` repository variable) so it can reach the configured LLM
+API endpoint while the repository stays public. For each file,
 [`translate_playbook.py`](../.github/scripts/translate_playbook.py):
 1. **Masks** everything that must not change - fenced/inline code, the
    `@os`/`@device`/`@require`/`@setup`/`@test`/`@github-only` tags, Markdown
@@ -69,6 +80,15 @@ configured LLM API endpoint while the repository stays public. For each file,
 Only `README.md`, `platform.md`, the shared `dependencies/*.md`, and the
 `title`/`description` from `playbook.json` are translated.
 
+**How many at once.** Each (playbook x locale) pair is one task. The script runs
+at most `LLM_MAX_CONCURRENCY` tasks at once (an optional repository variable,
+default 30) and queues the rest, and every model call goes through a limiter per
+model that lets at most that many calls be in flight. When the endpoint answers
+429, 503 or 529, the limiter halves its cap (at most once per 30 seconds) and the
+call backs off, honoring `Retry-After`; after a run of successful calls the cap
+rises again by one. So `locales=all` (about 900 tasks) works through the queue at the
+pace the gateway allows instead of opening about 900 requests at once.
+
 `@github-only` blocks are masked **whole**, so their body stays in English rather
 than being translated. The website strips these blocks outright, so GitHub is the
 only place they render, and letting the model rewrite one risks corrupting the
@@ -76,17 +96,37 @@ markers the strip keys on. To restore the English block in translations produced
 before this rule, run `--sync-github-only` (below).
 
 ### 4. Automatic quality gate (no human review)
-- **Structural gate:** the number and order of code fences and `@`-tags in the
-  output must match the English source, and every placeholder must be restored.
+- **Structural gate:** the number of code fences and `@`-tags in the output must
+  match the English source, and so must the order of the lines that hold them;
+  every placeholder must be restored, and the number of headings must match. The rest of the Markdown skeleton is
+  repaired to match English without asking the model again: heading levels,
+  blank lines around headings and around lines that hold only protected content
+  (without the blank line after `</details>`, GitHub prints the next heading as
+  text), and stray Markdown a model put in front of a marker line or a code
+  block. A thematic break (`---`) or heading underline that English has next to a
+  code block or marker line, and that a model ran into it, goes back on a line of
+  its own; one that English does not have is dropped.
   On mismatch it retries at higher temperature and, for large files, re-translates
   section-by-section. Any files still failing after the main pass are re-attempted
   automatically (`--retries`, default 2) since these misses are usually stochastic;
   only files still broken after that are **skipped (never committed broken) and a
   tracking issue is opened** that tags the maintainer.
+- **Cut-off, empty and rejected replies:** a reply that stopped at the output
+  limit (`LLM_MAX_TOKENS`) is never used. The text goes out again in smaller
+  pieces (the prose between marker lines, then halves split at a blank line)
+  until each reply fits; a cut-off title or description, or text with no blank
+  line to split at, fails the file. An empty reply is never used either: Markdown
+  is sent again, and an empty title or description fails the file. A request the
+  endpoint rejects (any 4xx other than 408, 409, 425 and 429, such as a bad
+  parameter or an unknown model) fails at once with the endpoint's message rather
+  than being retried for minutes.
 - **Quality score:** an independent judge model (ideally stronger than the
   translator) scores each file 0-100 (MQM/GEMBA). The score is recorded in the
   locale's `translation_accuracy.json` (see [below](#the-translation_accuracyjson-file)).
-  Low-scoring files get one higher-temperature retry.
+  Low-scoring files get one higher-temperature retry. When the judge fails (it
+  rejects the request, or its reply has no score), the file scores 0 and the
+  error is recorded as its `quality_issues`; a file whose judge request was
+  rejected gets no retry, since the judge would reject that one too.
 
 ### 5. Idempotent + resumable
 Each file's English source hash, translator model, judge model, prompt version,
@@ -96,10 +136,28 @@ changes; if only the **judge model** (`LLM_JUDGE_MODEL`) changes, the existing
 translation is **re-scored** in place (no re-translation). Everything else is
 skipped - so re-runs are cheap and an interrupted run resumes cleanly.
 
+Each locale's `translation_accuracy.json` is saved after every file, so a run
+that stops part-way (a newer push cancels it, or it times out) still records the
+files it finished; a file it was writing at that moment is translated again by
+the next run. Every file is written to a temp file and renamed into place, and a
+stopped run stops before the push step, so only whole files are pushed. In CI no
+new task starts after 90 minutes (`--time-budget-minutes`), in the main pass or a
+retry round: the run ends cleanly, pushes what it has, and leaves the rest out of
+date. Files that failed and did not get all their retries because of the time
+budget do not fail the run, unless the run wrote nothing at all (that points at
+the endpoint or a setting, so the tracking issue opens); the next run picks them
+up with everything else that is out of date. A file that failed every retry still
+fails the run. A `locales=all` run can take more
+than one dispatch: run the workflow again with the same locales until it no
+longer warns that the time budget was reached.
+
 ### 6. Publish
-The workflow commits the results under `auto-translations/` and **direct-pushes**
-them (`[skip ci]`). These files are documentation overlays: `test-playbooks.yml`
-only runs on `playbooks/**`, so translations are never executed or tested.
+`main` is protected, so the workflow commits the results under `auto-translations/`
+to the `l10n/translations` branch and opens a pull request from it, or updates the
+one already open (each run starts from the open PR's translations, so there is
+only ever one). These files are documentation overlays: the playbook tests select
+only `playbooks/` and `localized-playbooks/`, so machine translations are never
+executed or tested.
 
 ### 7. Resolution at render time
 The website resolves each file per locale in this order:
@@ -145,6 +203,11 @@ for idempotent insert/refresh:
   sibling `--sync-github-only` does the same for `@github-only` blocks, restoring the
   verbatim English block (and dropping any stray prefix a model left on the opening
   marker, which would otherwise survive the website's strip and render on the page).
+  `--repair-structure` makes the gate's structure repairs (blank lines, heading
+  levels, marker lines) to existing translations, also without re-translating. It
+  repairs only files whose English hash in `translation_accuracy.json` matches
+  today's English; a file translated from older English has an older structure and
+  is left for the next re-translation.
 
 ---
 
@@ -157,23 +220,24 @@ supplied via a handful of `LLM_*` settings, it can run against any compatible AP
 (self-hosted or private) - so the model text stays on infrastructure you control.
 
 > [!NOTE]
-> **Environment variables vs. GitHub secrets - they're the same values, in two
+> **Environment variables vs. GitHub settings - they're the same values, in two
 > places.** The script itself only ever reads **environment variables**
-> (`os.environ["LLM_MODEL"]`, etc.); it knows nothing about GitHub. GitHub
-> Actions **secrets** are just *where those values are stored* for CI: the
+> (`os.environ["LLM_MODEL"]`, etc.); it knows nothing about GitHub. For CI, the
 > [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml)
-> workflow copies each secret into the job's environment (`LLM_MODEL: ${{ secrets.LLM_MODEL }}`),
-> so the script sees them as plain env vars. So you **set them once as repository
-> secrets** for CI; when running locally you just export the same `LLM_*` env
-> vars in your shell. The table below lists that shared set of names.
+> workflow copies each one into the job's environment: the auth headers from a
+> repository **secret** (`LLM_EXTRA_HEADERS: ${{ secrets.LLM_EXTRA_HEADERS }}`) and
+> everything else from repository **variables** (`LLM_MODEL: ${{ vars.LLM_MODEL }}`),
+> so the model and endpoint are visible in logs. When running locally you just
+> export the same `LLM_*` env vars in your shell. The table below lists that
+> shared set of names.
 
-| What | Env var (set as a GitHub secret for CI) | Notes |
+| What | Env var (GitHub variable or secret for CI) | Notes |
 |------|---------------------|-------|
 | **Translator model** | `LLM_MODEL` | A capable large language model. |
-| **Judge / scorer model** | `LLM_JUDGE_MODEL` | A separate, independent model (ideally stronger) used only to score quality, to reduce self-evaluation bias. |
+| **Judge / scorer model** | `LLM_JUDGE_MODEL` | A separate, independent model, ideally from a different model family, used only to score quality, to reduce self-evaluation bias. |
 | **API format** | `LLM_PROVIDER` | `anthropic` (Messages API, `POST <base>/v1/messages`) or `openai` (`/chat/completions`). |
 | **Endpoint (base URL)** | `LLM_BASE_URL` | The LLM API to call. |
-| **Auth** | `LLM_EXTRA_HEADERS` | A JSON map of extra request headers (e.g. an API-management subscription key), as your endpoint requires. |
+| **Auth** | `LLM_EXTRA_HEADERS` | A JSON map of extra request headers (e.g. an API-management subscription key), as your endpoint requires. The only one that is a secret. |
 | **Sampling** | (in code) | `temperature=0`; retries bump temperature only to fix placeholder/quality issues. |
 
 The client is provider-agnostic - nothing about the endpoint, models, or auth is
@@ -193,8 +257,8 @@ compatible LLM API you run.
 5. Second `POST` to the **judge model** with the source + translation to get the
    0-100 quality score, recorded in `translation_accuracy.json`.
 
-**Where it runs:** the script runs on a dedicated self-hosted runner (labeled
-`translation`) via [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
+**Where it runs:** the script runs on the OrchestrAI self-hosted runner pool
+(`ORCHESTRAI_WAIT_RUNNER`) via [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
 which reads the `LLM_*` values from repository **secrets** - fully automated, with
 no manual translation step. See the next section.
 
@@ -211,9 +275,9 @@ no manual translation step. See the next section.
 | Independent quality score per file (`translation_accuracy.json`) | Implemented |
 | Idempotent + resumable (source-hash manifest) | Implemented |
 | `localized-playbooks/` override + region-only playbooks | Implemented |
-| GitHub Actions workflow: triggers, detect-changed, direct-push, zh-CN on push + all 30 locales on manual dispatch | Implemented |
+| GitHub Actions workflow: triggers, detect-changed, one translation PR (`l10n/translations`), zh-CN on push + all 30 locales on manual dispatch | Implemented |
 | Provider-agnostic client (Anthropic-style / OpenAI-compatible APIs) | Implemented |
-| **Dedicated self-hosted runner labeled `translation`** | Implemented |
+| **Self-hosted runner: OrchestrAI pool (`ORCHESTRAI_WAIT_RUNNER`)** | Implemented (moved from the retired `translation` runner, 2026-12) |
 | **`LLM_*` repository secrets set** | Implemented |
 | Website language selector for end users | Out of scope (website team) |
 
@@ -229,21 +293,20 @@ translated only by manually running the workflow.
 > for the quoted key if they've shifted.
 
 ### What the runner infrastructure needs to provide (CI / infra team)
-1. **Register a dedicated self-hosted runner** in
-   **Settings → Actions → Runners → New self-hosted runner** (or an org-level
-   runner group scoped to this repo). During registration, give it the
-   **`translation`** label so it matches the workflow's target (the `self-hosted`
-   label is applied automatically, so you don't need to add it):
+1. **The OrchestrAI runner pool must reach the LLM endpoint.** The job runs on
+   the same self-hosted runners as the OrchestrAI hardware tests:
    ```yaml
-   # .github/workflows/translate-playbooks.yml  (~line 45)
-   runs-on: translation
+   # .github/workflows/translate-playbooks.yml
+   runs-on: ${{ vars.ORCHESTRAI_WAIT_RUNNER }}
    ```
-   If you use a different label, change that `runs-on:` line to match (see
-   maintainer step 2).
+   Until 2026-11 it ran on a dedicated runner labeled `translation`. That runner
+   no longer exists, and a job whose label no runner carries queues silently
+   until it is cancelled, so check the run actually starts after any change.
 2. **A persistent, dedicated machine is fine here** - it does not need to be
    ephemeral. Persistent self-hosted runners are normally discouraged on public
    repos because untrusted fork PRs could run on them, but this workflow only
-   triggers on trusted events (push to `main` + manual dispatch; never fork PRs -
+   triggers on trusted events (push to `main`, the weekly schedule, and manual
+   dispatch; never fork PRs -
    see maintainer step 3), so a dedicated always-on runner is safe.
 3. **Runner image prerequisites:** network egress to the configured LLM API
    endpoint (`LLM_BASE_URL`) plus `github.com`/PyPI, any required **TLS/proxy CA**
@@ -251,30 +314,37 @@ translated only by manually running the workflow.
    (the workflow's `actions/setup-python` step pins `3.13`).
 
 ### What the repository maintainers need to do (GitHub admin)
-1. **Add the `LLM_*` values as GitHub Actions secrets:**
-   **Settings → Secrets and variables → Actions → *New repository secret*.**
-   These exact names are read in the workflow's `env:` block
-   (the `LLM_*: ${{ secrets.LLM_* }}` lines, ~lines 54-60 of
-   [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml)).
-   Set each of these five:
+1. **Add the `LLM_*` values in GitHub Actions settings:**
+   **Settings → Secrets and variables → Actions.** The four non-sensitive ones
+   are **variables** (*Variables* tab → *New repository variable*); only the
+   auth headers are a **secret** (*Secrets* tab). These exact names are read in
+   the `env:` block of the `translate` job in
+   [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml):
 
-   | Secret name | What to put in it | Example |
-   |-------------|-------------------|---------|
-   | `LLM_PROVIDER` | API format of your endpoint: `anthropic` (Messages API) or `openai` (chat/completions). | `anthropic` |
-   | `LLM_BASE_URL` | Base URL of the LLM API to call (no trailing `/v1/...`; the script appends the path). | `https://your-llm-gateway.example.com/Anthropic` |
-   | `LLM_MODEL` | The translator model name your endpoint exposes. | `Claude-Sonnet-5` |
-   | `LLM_JUDGE_MODEL` | An independent (ideally stronger) model used only to score quality. | `Claude-Opus-4.8` |
-   | `LLM_EXTRA_HEADERS` | JSON object of request headers used to authenticate, e.g. an API-management subscription key. | `{"Ocp-Apim-Subscription-Key":"<your-key>"}` |
+   | Name | Kind | What to put in it | Example |
+   |------|------|-------------------|---------|
+   | `LLM_PROVIDER` | variable | API format of your endpoint: `anthropic` (Messages API) or `openai` (chat/completions). | `openai` |
+   | `LLM_BASE_URL` | variable | Base URL of the LLM API to call (no trailing `/chat/completions` or `/messages`; the script appends the path). | `https://your-llm-gateway.example.com/v1` |
+   | `LLM_MODEL` | variable | The translator model name exactly as your endpoint lists it. | `Claude-Fable-5-2` |
+   | `LLM_JUDGE_MODEL` | variable | An independent model, ideally from another family, used only to score quality. | `GPT-6.2-Astra` |
+   | `LLM_EXTRA_HEADERS` | **secret** | JSON object of request headers used to authenticate, e.g. an API-management subscription key. | `{"Ocp-Apim-Subscription-Key":"<your-key>"}` |
+
+   With one endpoint for both models, `LLM_PROVIDER` must be a format that
+   endpoint serves for both: an OpenAI-compatible endpoint serving Claude and GPT
+   models takes `openai`.
 
    Get the actual endpoint URL, model names, and auth header from whoever
    operates the LLM API you're pointing at.
-2. **Confirm the runner label matches** the `runs-on:` line in
-   [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml)
-   (~line 45). If your runner uses a different label, edit that single line.
+2. **Check the runner end to end** after any change to it: run the workflow
+   manually with **dry_run** checked. The translated files come back as the
+   `translations-dry-run` artifact, and no branch or PR is touched. A dry run
+   neither cancels a live run in progress nor is cancelled by the next push. A
+   run started on a branch other than `main` is always a dry run, so a change to
+   the workflow or the script can be tried on its own branch before it merges.
 3. **Keep the trusted-event triggers as-is.** The `on:` block
    ([`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
-   ~lines 15-22) fires only on `push` to `main` (`paths: ['playbooks/**']`) and
-   `workflow_dispatch` (on-demand backfill). **Do NOT add a `pull_request`
+   fires only on `push` to `main` (`paths: ['playbooks/**']`), the weekly
+   `schedule` (which runs `main`), and `workflow_dispatch` (on-demand backfill). **Do NOT add a `pull_request`
    trigger** - that would let untrusted fork code run on the self-hosted runner.
 
 > [!NOTE]
@@ -290,7 +360,7 @@ translated only by manually running the workflow.
 ### The result
 Once the runner + secrets are in place, no code changes are needed: a PR that
 merges to `main` touching `playbooks/**` automatically translates the changed
-playbook(s) into Simplified Chinese (zh-CN) on the dedicated runner. The other
+playbook(s) into Simplified Chinese (zh-CN) on the OrchestrAI runner pool. The other
 29 languages are translated only when someone runs the workflow manually
 (`workflow_dispatch` with a `locales` list, or `all`).
 

@@ -19,13 +19,13 @@ body:
         2. AMD playbook maintainers review it and label the issue
            `status::approved`, `status::needs-info`, or `status::declined`.
         3. If it is approved, you open a pull request following the
-           [Playbook Creation Guide](https://github.com/amd/playbooks/blob/main/playbooks/README.md)
+           [contributing guide](https://github.com/amd/playbooks/blob/main/CONTRIBUTING.md#3-write-the-playbook)
            and link it back to this issue. Pull requests without an approved
            proposal will be closed.
 
         **You write the tests.** The author of a playbook is expected to add the
         CI tests for it in the same pull request, following the
-        [Playbook Testing Guide](https://github.com/amd/playbooks/blob/main/playbooks/TESTING.md):
+        [testing section of the contributing guide](https://github.com/amd/playbooks/blob/main/CONTRIBUTING.md#4-add-tests):
         wrap the commands in `@test` tags and declare the device and OS
         combinations to run in `playbook.json`. Nothing extra to write, since the
         tests are the playbook's own steps. Do not let this stop you proposing:

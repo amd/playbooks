@@ -169,10 +169,10 @@
       "judge_model": "Claude-Opus-4.8"
     },
     "zh-CN": {
-      "files_scored": 83,
-      "mean": 93.3,
-      "min": 72,
-      "judge_model": "Claude-Opus-4.8"
+      "files_scored": 89,
+      "mean": 96.0,
+      "min": 86,
+      "judge_model": "GPT-6.2-Astra"
     },
     "zh-TW": {
       "files_scored": 80,
@@ -241,12 +241,6 @@
       "file": "playbooks/supplemental/pytorch-kernels/playbook.json",
       "score": 72,
       "issues": "Inconsistent terminology: 'jeder' vs 'kernele' for same term; 'GPU jeder po meri' awkward word order."
-    },
-    {
-      "locale": "zh-CN",
-      "file": "playbooks/supplemental/unsloth-llms-finetuning/playbook.json",
-      "score": 72,
-      "issues": "Second line awkward phrasing; trademark symbol misplaced; '™' should follow LLMs/Unsloth not 大语言模型; reads unnaturally."
     },
     {
       "locale": "cs-CZ",
@@ -391,12 +385,6 @@
       "file": "playbooks/supplemental/unsloth-llms-finetuning/playbook.json",
       "score": 78,
       "issues": "Trademark ™ misplaced (belongs to LLMs term); inconsistent terminology 'тонке'/'точне налаштування'; slightly awkward phrasing."
-    },
-    {
-      "locale": "zh-CN",
-      "file": "playbooks/supplemental/clustering-rpc-server-4-node/playbook.json",
-      "score": 78,
-      "issues": "Title omits 'with RPC'; otherwise accurate and fluent."
     },
     {
       "locale": "zh-TW",

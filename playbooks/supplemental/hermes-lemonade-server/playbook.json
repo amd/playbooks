@@ -2,6 +2,7 @@
   "id": "hermes-lemonade-server",
   "title": "Running Hermes Agent Locally with Lemonade Server",
   "description": "Install and configure Hermes Agent autonomous AI agent with Lemonade Server as its local AI backend.",
+  "video": "https://youtu.be/yfzw4tOq8I0",
   "time": 45,
   "supported_platforms": {
     "halo_box": [

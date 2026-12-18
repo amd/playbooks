@@ -11,18 +11,18 @@ SPDX-License-Identifier: MIT
 
 # 平台配置
 
-本文档介绍了运行此剧本所需的平台配置。
+本文档介绍运行此 playbook 所需的平台配置。
 
-## 所需应用/框架
+## 必需的应用/框架
 ### Windows/Linux
 
 应按照 [ComfyUI 安装指南](../../dependencies/comfyui.md)中提供的说明预先安装 ComfyUI。
 
-## 所需模型
+## 必需的模型
 
 ### Windows/Linux
 
-以下模型必须存在于安装 ComfyUI 的目录中的 `models` 文件夹内。
+以下模型必须位于 ComfyUI 安装目录下的 `models` 文件夹中。
 
 | 模型类型 | 文件名 | 大小 | 位置 | 下载 |
 |------------|----------|------|----------|----------|
@@ -32,4 +32,4 @@ SPDX-License-Identifier: MIT
 | VAE | `ae.safetensors` | 319.77 MB | `models/vae/` | [链接](https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors) |
 
 
-要测试模型是否已正确放置，请[使用引导网站预览 ComfyUI 剧本](../../README.md#previewing-the-playbooks)并按照说明操作。如果在启动 Z-Image Turbo 模板时未出现“未找到模型”页面，则表示模型已正确放置。
+要测试模型是否已正确放置，请[使用引导网站预览 ComfyUI playbook](https://github.com/amd/playbooks/blob/main/CONTRIBUTING.md#5-preview-and-submit) 并按照说明操作。如果在启动 Z-Image Turbo 模板时没有出现“Models not found”页面，则说明模型已正确放置。
