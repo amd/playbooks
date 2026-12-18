@@ -614,10 +614,15 @@ def main() -> int:
                                        else f"# {r}: the model id has unexpected characters; set {var[r]} by hand"
                                        for r, (_, to) in changed.items()] + ["```"]
     if "translate" in changed:
-        report += ["", "**Changing the translation model re-translates every playbook on the next nightly run** "
-                       "(the translation manifest is keyed on the model)."]
+        report += ["", "**Changing the translation model re-translates every zh-CN machine translation "
+                       "(`auto-translations/zh-CN/`: every playbook and shared dependency doc) on the next weekly "
+                       "translation run (Mondays 03:17 UTC), or at once when Translate Playbooks is dispatched with "
+                       "no playbook id** (the translation manifest is keyed on the model). Other locales change only "
+                       "when a dispatch translates them."]
     if "translate_judge" in changed:
-        report += ["", "Changing the judge re-scores every translation on the next nightly run."]
+        report += ["", "Changing the judge re-scores every zh-CN machine translation on the next weekly "
+                       "translation run (Mondays 03:17 UTC), or at once when Translate Playbooks is dispatched "
+                       "with no playbook id."]
     report += ["", "### Method", "",
                f"Each shortlisted model ran this repository's own tasks: {len(pr_cases)} PR cases (security check, "
                f"review, final approval), {len(issue_cases)} issue cases, {len(pairs)} playbook sections to "

@@ -165,8 +165,15 @@ run recommends no change. To act on it:
 2. Run the listed `gh variable set` commands. To decline, comment with the reason; do not close the
    issue: its body carries the list of models already seen, and a closed one starts that list over.
 3. Run the canary (section 4). If it fails, set the variable back.
-4. A change to `LLM_MODEL` re-translates every playbook on the next nightly; a change to
-   `LLM_JUDGE_MODEL` re-scores every translation (both are staleness keys, see #1418).
+4. A change to `LLM_MODEL` re-translates every zh-CN machine translation
+   (`auto-translations/zh-CN/`: every playbook and shared dependency doc, never the
+   `localized-playbooks/zh-CN/` twins) on the next weekly translation run (Mondays 03:17 UTC); a
+   change to `LLM_JUDGE_MODEL` re-scores them then. To start at once, run
+   `gh workflow run translate-playbooks.yml -R amd/playbooks --ref main` (no `playbook_id`, so
+   every playbook and dependency doc, in zh-CN). Other locales change only when a dispatch
+   translates them (both variables are staleness keys, see #1418 and the translation skill).
+
+To evaluate every role now, whatever has changed:
 
 ```bash
 gh workflow run agent-models.yml -R amd/playbooks --ref main -f force=true

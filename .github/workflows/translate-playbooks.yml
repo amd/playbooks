@@ -145,8 +145,9 @@ jobs:
           fetch-depth: 0
 
       - name: LLM settings are set
-        # Fail fast instead of a silent default: an unset judge would fall back to the
-        # translator model, and an unset provider to the OpenAI format.
+        # Fail fast instead of a default: an unset judge would fall back to the
+        # translator model (the script only warns), and an unset provider silently
+        # to the OpenAI format.
         run: |
           missing=""
           for v in LLM_PROVIDER LLM_BASE_URL LLM_MODEL LLM_JUDGE_MODEL LLM_EXTRA_HEADERS; do

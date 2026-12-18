@@ -9,7 +9,7 @@ Two workflows test playbooks. Know which one failed before reading any log.
 
 | Workflow file | Display name | Required check | What it runs |
 |---|---|---|---|
-| `.github/workflows/test-playbooks.yml` | Playbook Test Tooling | `Test Gate (Required Tests)` | No hardware. Selector tests (`test_build_test_matrix.py`), runner tests (`test_run_playbook_tests.py`), `test_prereq_validate.py`, `.github/tests/test_agent_automation.py`, and Windows PowerShell 5.1 setup tests. |
+| `.github/workflows/test-playbooks.yml` | Playbook Test Tooling | `Test Gate (Required Tests)` | No hardware. Selector tests (`test_build_test_matrix.py`), runner tests (`test_run_playbook_tests.py`), `test_prereq_validate.py`, `.github/tests/test_agent_automation.py`, Windows PowerShell 5.1 setup tests, and the translation pipeline tests (`.github/tests/test_translate_playbook.py`, job `Translation Pipeline Tests`, model faked; required since #1435). |
 | `.github/workflows/test-playbooks-orchestrai.yml` | Test Playbooks (OrchestrAI) | `Test Gate (Required)` (the hardware gate) | Each playbook on real AMD Ryzen™ AI APUs and AMD Radeon™ GPUs through OrchestrAI: on PRs, nightly (`cron: '0 1 * * *'`), and by `workflow_dispatch`. |
 
 `Test Gate (Required)` is `HARDWARE_CHECK` in `.github/scripts/agent/common.py`; the merge agent will not merge a PR until it passes (`.github/agent/README.md`, rule 5), except fork PRs and PRs labelled `agent-no-hw-tests` (`merge_prefetch.py`; full merge bar in the pr-triage skill).
