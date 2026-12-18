@@ -428,6 +428,7 @@ llama.cpp RPC（远程过程调用）引擎允许单个 llama.cpp 实例通过�
 运行后，`llama-cli` 会显示模型加载进度，并进入交互式提示词界面，你可以在其中直接与模型对话：
 
 ![llama-cli 在四个节点上运行 Kimi K2.6](assets/llama-cli-example.png)
+
 #### llama-server
 
 `llama-server` 通过一个持久运行的服务器进程提供同一推理引擎，并带有集成的 Web UI 和兼容 OpenAI 的 HTTP API。对于长时间运行的部署、多用户访问以及与外部工具的集成，这是首选接口。

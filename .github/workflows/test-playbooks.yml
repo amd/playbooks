@@ -56,9 +56,23 @@ jobs:
           python -m unittest -v test_run_playbook_tests.PowerShellSetupFailureTest 2>&1 | tee unittest.log
           ! grep -q "skipped" unittest.log
 
+  # The translation pipeline's structure repairs, retry rules and concurrency
+  # limiter, with the model faked: no endpoint or secrets needed.
+  translation-tests:
+    name: Translation Pipeline Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Run translation pipeline tests
+        run: python3 .github/tests/test_translate_playbook.py
+
   test-gate:
     name: Test Gate (Required Tests)
-    needs: [selector-tests, powershell-setup-tests]
+    needs: [selector-tests, powershell-setup-tests, translation-tests]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -66,6 +80,11 @@ jobs:
         run: |
           echo "selector-tests result: ${{ needs.selector-tests.result }}"
           echo "PowerShell setup tests result: ${{ needs.powershell-setup-tests.result }}"
+          echo "translation-tests result: ${{ needs.translation-tests.result }}"
+          if [ "${{ needs.translation-tests.result }}" != "success" ]; then
+            echo "::error::Translation pipeline tests failed"
+            exit 1
+          fi
           if [ "${{ needs.powershell-setup-tests.result }}" != "success" ]; then
             echo "::error::PowerShell setup tests failed on Windows PowerShell 5.1"
             exit 1

@@ -58,3 +58,7 @@ playbooks/supplemental/microduck-rl/assets/lab-env.sh
 playbooks/supplemental/microduck-rl/assets/microduck-venv/
 playbooks/supplemental/microduck-rl/assets/microduck_workspace/
 playbooks/supplemental/microduck-rl/assets/runs/
+
+# Temp files translate_playbook.py writes before renaming them into place; left
+# behind only if a translation run is killed mid-write.
+auto-translations/**/*.tmp
