@@ -236,7 +236,7 @@ supplied via a handful of `LLM_*` settings, it can run against any compatible AP
 | **Translator model** | `LLM_MODEL` | A capable large language model. |
 | **Judge / scorer model** | `LLM_JUDGE_MODEL` | A separate, independent model, ideally from a different model family, used only to score quality, to reduce self-evaluation bias. |
 | **API format** | `LLM_PROVIDER` | `anthropic` (Messages API, `POST <base>/v1/messages`) or `openai` (`/chat/completions`). |
-| **Endpoint (base URL)** | `LLM_BASE_URL` | The LLM API to call. |
+| **Endpoint (base URL)** | `LLM_BASE_URL` | The LLM API to call. The agent checkers use it too while `AGENT_CHAT_BASE_URL` is unset and `LLM_PROVIDER` is `openai` (see `.github/agent/README.md`). |
 | **Auth** | `LLM_EXTRA_HEADERS` | A JSON map of extra request headers (e.g. an API-management subscription key), as your endpoint requires. The only one that is a secret. |
 | **Sampling** | (in code) | `temperature=0`; retries bump temperature only to fix placeholder/quality issues. |
 
@@ -259,7 +259,8 @@ compatible LLM API you run.
 
 **Where it runs:** the script runs on the OrchestrAI self-hosted runner pool
 (`ORCHESTRAI_WAIT_RUNNER`) via [`translate-playbooks.yml`](../.github/workflows/translate-playbooks.yml),
-which reads the `LLM_*` values from repository **secrets** - fully automated, with
+which reads the `LLM_*` values from repository **variables** (the auth headers from
+one **secret**) - fully automated, with
 no manual translation step. See the next section.
 
 ---
@@ -278,10 +279,10 @@ no manual translation step. See the next section.
 | GitHub Actions workflow: triggers, detect-changed, one translation PR (`l10n/translations`), zh-CN on push + all 30 locales on manual dispatch | Implemented |
 | Provider-agnostic client (Anthropic-style / OpenAI-compatible APIs) | Implemented |
 | **Self-hosted runner: OrchestrAI pool (`ORCHESTRAI_WAIT_RUNNER`)** | Implemented (moved from the retired `translation` runner, 2026-12) |
-| **`LLM_*` repository secrets set** | Implemented |
+| **`LLM_*` repository variables and the `LLM_EXTRA_HEADERS` secret set** | Implemented |
 | Website language selector for end users | Out of scope (website team) |
 
-The runner and secrets are now in place, so the workflow runs automatically: a
+The runner, variables and secret are now in place, so the workflow runs automatically: a
 push to `main` touching `playbooks/**` translates the changed playbook(s) into
 Simplified Chinese (zh-CN) and opens a PR with the results. Other locales are
 translated only by manually running the workflow.
@@ -324,7 +325,7 @@ translated only by manually running the workflow.
    | Name | Kind | What to put in it | Example |
    |------|------|-------------------|---------|
    | `LLM_PROVIDER` | variable | API format of your endpoint: `anthropic` (Messages API) or `openai` (chat/completions). | `openai` |
-   | `LLM_BASE_URL` | variable | Base URL of the LLM API to call (no trailing `/chat/completions` or `/messages`; the script appends the path). | `https://your-llm-gateway.example.com/v1` |
+   | `LLM_BASE_URL` | variable | Base URL of the LLM API to call (no trailing `/chat/completions` or `/messages`; the script appends the path). The agent checkers use it too, with the agent key, while `AGENT_CHAT_BASE_URL` is unset and `LLM_PROVIDER` is `openai`: set `AGENT_CHAT_BASE_URL` before pointing this elsewhere. | `https://your-llm-gateway.example.com/v1` |
    | `LLM_MODEL` | variable | The translator model name exactly as your endpoint lists it. | `Claude-Fable-5-2` |
    | `LLM_JUDGE_MODEL` | variable | An independent model, ideally from another family, used only to score quality. | `GPT-6.2-Astra` |
    | `LLM_EXTRA_HEADERS` | **secret** | JSON object of request headers used to authenticate, e.g. an API-management subscription key. | `{"Ocp-Apim-Subscription-Key":"<your-key>"}` |
@@ -349,7 +350,7 @@ translated only by manually running the workflow.
 
 > [!NOTE]
 > **No manual approval step.** The workflow runs fully automatically once the
-> runner + secrets exist - there is intentionally **no environment/reviewer gate**.
+> runner, variables and secret exist - there is intentionally **no environment/reviewer gate**.
 > That's safe here because the triggers above only run **already-trusted code**
 > (code that has already merged to `main`, or an on-demand backfill triggered by
 > someone with write access); fork PRs never run on the self-hosted runner. If you ever *did*
@@ -358,7 +359,7 @@ translated only by manually running the workflow.
 > this setup.
 
 ### The result
-Once the runner + secrets are in place, no code changes are needed: a PR that
+Once the runner, variables and secret are in place, no code changes are needed: a PR that
 merges to `main` touching `playbooks/**` automatically translates the changed
 playbook(s) into Simplified Chinese (zh-CN) on the OrchestrAI runner pool. The other
 29 languages are translated only when someone runs the workflow manually

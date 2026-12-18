@@ -3,6 +3,11 @@
 
 blank_issues_enabled: false
 contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/amd/playbooks/security/policy
+    about: >-
+      Do not open a public issue for a security problem. See the security
+      policy for how to report it privately.
   - name: AMD Developer Discord
     url: https://discord.com/invite/amd-dev
     about: >-
