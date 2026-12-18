@@ -316,6 +316,7 @@ finally {
 ```
 <!-- @test:end -->
 <!-- @os:end -->
+
 ## 3. 安装并启动 Agent Canvas
 
 <!-- @os:linux -->
@@ -590,6 +591,7 @@ greet("World") test prints to stdout.
 
 智能体会重新读取文件、运行命令、诊断问题，并再次编辑
 文件——这一切都在同一对话中完成。
+
 ## 故障排查
 
 <!-- @os:linux -->

@@ -300,6 +300,7 @@ Total: 12GB (vs 40GB full precision)
 > **注意**：对于 `openai/gpt-oss-20b` 这类 MXFP4 基础模型，我们建议使用 **LoRA** (`train_lora.py`) 而非 QLoRA。QLoRA 脚本的 `bitsandbytes` 4 位路径通常会将 MXFP4 权重反量化为 BF16，因此运行效果与标准 LoRA 相同。原生 MXFP4 需要从源码构建 `bitsandbytes`，并搭配相匹配的 Transformers/Triton/kernels 技术栈。请参阅 [Transformers MXFP4 文档](https://huggingface.co/docs/transformers/main/en/quantization/mxfp4)。
 
 ---
+
 ### 2. 选择你的方法
 
 | 方法 | 内存 | 速度 | 质量 | 最适合 |
@@ -573,6 +574,7 @@ instruction,response
 ### 调整训练参数
 
 编辑训练脚本并修改变量以匹配你的目标：**学习率**（`LR`）、**训练轮数**（`EPOCHS`）、**批大小**（`BATCH_SIZE`）、**梯度累积**（`GRAD_ACCUM_STEPS`），以及用于 LoRA/QLoRA 的**秩**（`LORA_R`）。若想更快完成训练，可使用更少的轮数和更高的学习率（LR）；若想获得更好的质量，可使用更多的轮数和更低的 LR。如果遇到内存不足错误，请减小批大小或序列长度。
+
 ### 内存优化技巧
 
 如果你遇到内存不足错误：

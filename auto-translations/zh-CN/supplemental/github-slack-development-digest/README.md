@@ -105,6 +105,7 @@ Lemonade 通过兼容 OpenAI 的 API 公开该模型，因此 Agent Canvas 可�
 - 一个 Slack 频道 ID (`C...`)，即摘要要发布到的频道。
 
 在测试自动化之前，请先将 Slack 应用邀请到目标频道。
+
 ## 本操作手册中使用的变量
 
 <!-- @var:id=lemonade_model value="Qwen3.6-35B-A3B-GGUF" -->
@@ -544,6 +545,7 @@ finally {
 ```
 <!-- @test:end -->
 <!-- @os:end -->
+
 ## 4. 在 UI 中配置本地 LLM
 
 首次启动时，Agent Canvas 会打开一个引导流程。
@@ -672,6 +674,7 @@ npm view @modelcontextprotocol/server-slack version
 自动化详情页面会显示新建的自动化，以及它的 cron 触发器和生成的提示词预设入口点。
 
 ![创建后的 Agent Canvas 自动化详情](assets/05-automation-created.png)
+
 ## 7. 测试自动化
 
 在 Agent Canvas UI 的自动化详情页中：

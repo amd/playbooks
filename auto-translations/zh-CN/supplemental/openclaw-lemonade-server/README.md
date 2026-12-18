@@ -567,6 +567,7 @@ openclaw onboard \
 > ```
 >
 > 你的配置的其余部分（网关、频道、模型等）保持不变，只需添加 `compaction` 键即可。
+
 ### （推荐）启用 Docker 沙箱
 
 OpenClaw 可以将所有智能体的文件和代码操作通过隔离的 Docker 容器来执行，而不是直接在你的主机上运行。这样可以将任何意外操作的影响范围限制在沙箱内，使你的主机文件系统和网络不受影响。
@@ -1100,6 +1101,7 @@ systemctl --user stop firecrawl.service
 ```
 <!-- @os:end -->
 ---
+
 ## 启动 OpenClaw 网关
 
 网关是负责管理智能体循环并提供仪表板服务的 OpenClaw 进程：
@@ -1368,6 +1370,7 @@ openclaw gateway run --bind loopback --port 18789
 ```
 
 几秒钟内，你应该会在网关输出中看到 `logged in to discord as <bot-name>`。
+
 #### 配对你的 Discord 账户
 
 在 Discord 中私信该机器人。它会回复一个简短的配对码。
