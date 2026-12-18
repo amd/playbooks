@@ -24,13 +24,14 @@ on:
     branches: [main]
     paths:
       - 'playbooks/**'
-  # Nightly full zh-CN check. A push run translates only what its own push
+  # Weekly full zh-CN check. A push run translates only what its own push
   # changed, and a newer push cancels it (cancel-in-progress), so a playbook
-  # merged just before another one can be skipped. This run looks at every
+  # merged just before another one can be skipped. This run picks it up within
+  # a week; dispatch the workflow to translate it sooner. It looks at every
   # playbook; files already current in translation_accuracy.json are skipped,
-  # so a night with nothing to do costs a minute.
+  # so a week with nothing to do costs a minute.
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 3 * * 1'   # Mondays at 03:17 UTC
   # On-demand backfill: translate a specific playbook (or all) into chosen locales.
   # This is the only way to translate into locales other than zh-CN.
   workflow_dispatch:
@@ -206,7 +207,7 @@ jobs:
             # On-demand backfill for one playbook.
             PLAYBOOKS="${{ github.event.inputs.playbook_id }}"
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "schedule" ]; then
-            # Nightly run, or on-demand backfill with no id = ALL playbooks + shared dependencies.
+            # Weekly run, or on-demand backfill with no id = ALL playbooks + shared dependencies.
             PLAYBOOKS=$(find playbooks/core playbooks/supplemental -mindepth 1 -maxdepth 1 -type d 2>/dev/null \
               | sed 's|playbooks/[^/]*/||' | sort -u | tr '\n' ' ')
             DEPS=true
@@ -353,7 +354,7 @@ jobs:
           CHANGED_IDS="${{ steps.detect.outputs.playbooks }}"
           DEPS="${{ steps.detect.outputs.deps }}"
           if [ "$EVENT" = "schedule" ]; then
-            TRIGGER="Nightly check of all playbooks."
+            TRIGGER="Weekly check of all playbooks."
           elif [ "$EVENT" = "workflow_dispatch" ] && [ -z "$DISPATCH_ID" ]; then
             TRIGGER="Manual full backfill of all playbooks."
           elif [ "$EVENT" = "workflow_dispatch" ]; then
@@ -460,7 +461,7 @@ jobs:
           TITLE="Automated translation failed on $(date -u +%Y-%m-%d)"
           # Leading @-mention notifies @bconsolvo even if the assignee/label steps fail.
           BODY="@bconsolvo the Translate Playbooks workflow failed: a playbook translation errored or did not pass the structural validation gate (code fences or @-tags did not match the English source). Run: $RUN_URL"
-          # A failure that repeats every night goes on the open issue instead of a new one.
+          # A failure that repeats on a later run goes on the open issue instead of a new one.
           OPEN=$(gh issue list --repo "${{ github.repository }}" --state open --search 'in:title "Automated translation failed"' \
             --json number --jq '.[0].number // ""') || OPEN=""
           if [ -n "$OPEN" ]; then
