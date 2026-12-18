@@ -258,12 +258,12 @@
       "quality_issues": "Accurate and fluent overall. “使用…实时指标” is slightly awkward; “查看实时指标” would be more idiomatic."
     },
     "playbooks/supplemental/clustering-rccl-4-node/README.md": {
-      "source_sha256": "67de1b0f0078102642521f350f4562fd21199a4645c7a2c97e99d942fd42ad41",
+      "source_sha256": "6e640dfebb29edb3882fd69922cfdba78ab97a83c5b8191b6e44c8970f600fdb",
       "prompt_version": "3",
       "model": "Claude-Fable-5-2",
       "judge_model": "GPT-6.2-Astra",
-      "quality_score": 94,
-      "quality_issues": "The GitHub preview notice remains untranslated. Internal links still target English headings. “将四台 Ryzen™ AI Halo 组建集群” and “397B 参数的模型” read awkwardly."
+      "quality_score": 95,
+      "quality_issues": "The GitHub preview notice remains untranslated. Internal links still use English anchors that no longer match the Chinese headings."
     },
     "playbooks/supplemental/clustering-rccl-4-node/playbook.json": {
       "source_sha256": "8168fa500a446ca808bc0b4f8dbe524e95550fd295a9aa28e26407239cd1d075",
@@ -274,12 +274,12 @@
       "quality_issues": "No issues."
     },
     "playbooks/supplemental/clustering-rccl/README.md": {
-      "source_sha256": "d3b5f115cda5c5a7f0f0366ffd9757f2706ab4557157153b52d60cd4e975d440",
+      "source_sha256": "098646678c8f5dc97e31b15b342d9e93fe1b4497e1734d95cf589169773c8c6f",
       "prompt_version": "3",
       "model": "Claude-Fable-5-2",
       "judge_model": "GPT-6.2-Astra",
-      "quality_score": 89,
-      "quality_issues": "The GitHub notice remains untranslated. English anchors no longer match translated headings. “playbook” remains English, and machine labels alternate between “Machine 1” and “机器 1”."
+      "quality_score": 94,
+      "quality_issues": "The GitHub notice remains in English, internal links target English headings rather than their Chinese equivalents, and “本 playbook” is awkward."
     },
     "playbooks/supplemental/clustering-rccl/playbook.json": {
       "source_sha256": "54d1d3f141b99455344842590702e83a98a0301179af814c1349f62d1d18966d",
@@ -290,12 +290,12 @@
       "quality_issues": "Accurate and complete. The subtitle’s “使用……通过……” construction is slightly cumbersome."
     },
     "playbooks/supplemental/clustering-rpc-server-4-node/README.md": {
-      "source_sha256": "28ff8bdcaae7c755f96d5aa1edceeb0b03cd8094b9e19b67a786b8068730a1d7",
+      "source_sha256": "17390a2ca5c19640d785aee55ea196f34d27b47455b398085f971c40864de187",
       "prompt_version": "3",
       "model": "Claude-Fable-5-2",
       "judge_model": "GPT-6.2-Astra",
-      "quality_score": 91,
-      "quality_issues": "GitHub notice remains untranslated; English fragment links no longer match Chinese headings. “Playbook” is inconsistently localized, and “交互式提示词界面” mischaracterizes the terminal prompt."
+      "quality_score": 89,
+      "quality_issues": "The GitHub notice remains untranslated. English fragment links no longer match Chinese headings. “交互式提示词界面” conflates a terminal prompt with a model prompt."
     },
     "playbooks/supplemental/clustering-rpc-server-4-node/playbook.json": {
       "source_sha256": "1ff1f7070ef4579558217d078cb064b3a6b5b70a352f6f4d9a13429968dde098",
@@ -306,12 +306,12 @@
       "quality_issues": "No issues."
     },
     "playbooks/supplemental/clustering-rpc-server/README.md": {
-      "source_sha256": "af52b074291180cfe6a3fc35b23033f7ad22fc878df5ecd7e11bb9466ca717ba",
+      "source_sha256": "5c6e386339a565746a09f8c38102f6b4e47db404595142a738687fbf45e1a894",
       "prompt_version": "3",
       "model": "Claude-Fable-5-2",
       "judge_model": "GPT-6.2-Astra",
       "quality_score": 92,
-      "quality_issues": "The GitHub preview notice remains untranslated. English link fragments no longer match Chinese headings. “提示词界面” mislabels the interactive command prompt."
+      "quality_issues": "The GitHub warning remains untranslated. English fragment links no longer match Chinese headings. “交互式提示词界面” misrenders the CLI prompt; “方式” and “选项” are inconsistent."
     },
     "playbooks/supplemental/clustering-rpc-server/playbook.json": {
       "source_sha256": "019feb30cb01074c324d76123d3c4233f676c002f73f0fe6e55505311eca26dc",
