@@ -157,9 +157,13 @@ and the judge from the translator.
 
 Repository variables are the single source of model choice; a workflow cannot change them, so the
 watch never opens a PR. Every run rewrites the body of the open `[agent] model watch` tracking issue
-(`model_publish.py`). When a role should move, it adds the `needs-human` label and one comment with a
-"To apply" block of `gh variable set <VAR> --body <model>` commands. The label comes off once a later
-run recommends no change. To act on it:
+(`model_publish.py`). When a role should move, it adds the `needs-human` label. It also adds a
+comment with a "To apply" block of `gh variable set <VAR> --body <model>` commands, unless the
+newest such comment already holds every recommended change (a role, its current model and the
+recommended one). So a run that repeats the newest recommendation, or drops part of it because a
+maintainer applied it, adds no comment, while a change that comes back after another is posted
+again. The label comes off when a later run recommends no change, which includes a week with
+nothing new to evaluate. To act on it:
 
 1. Read the report (scores per role, "Why", any model "no longer on the gateway").
 2. Run the listed `gh variable set` commands. To decline, comment with the reason; do not close the

@@ -36,6 +36,7 @@ import llm  # noqa: E402
 import merge_act  # noqa: E402
 import merge_approve  # noqa: E402
 import merge_prefetch  # noqa: E402
+import model_publish  # noqa: E402
 import model_watch  # noqa: E402
 import pr_check  # noqa: E402
 import models  # noqa: E402
@@ -444,6 +445,101 @@ class ModelWatch(unittest.TestCase):
         self.assertIn("rm -rf", kinds["changed command"])
         self.assertNotIn("10 分钟", kinds["changed number"])
         self.assertNotIn("耐心等待", kinds["dropped paragraph"])
+
+
+class ModelPublish(unittest.TestCase):
+    """The model watch comments on a new recommendation, not on every run that repeats the newest one."""
+
+    @staticmethod
+    def run_publish(rec: dict, comments: list, labels: list, write_rec: bool = True) -> list:
+        """One publish run after model_watch recommended REC ({role: recommended model}, or {role: (current
+        model, recommended model)}; empty for no change), against a fake tracking issue whose comments are
+        COMMENTS, oldest first as GitHub lists them. Without WRITE_REC, recommended.json is missing.
+        Returns what the run logged."""
+        issue = {"number": 7, "title": model_publish.TITLE, "body": "",
+                 "labels": [{"name": common.LABEL_NEEDS_HUMAN}]}
+
+        def gh(method, path, body=None, **_):
+            if method == "POST" and path.endswith("/comments"):
+                comments.append({"id": len(comments) + 1, "body": body["body"], "user": {"login": common.BOT}})
+            elif method == "POST" and path.endswith("/labels"):
+                labels.append(("add", body["labels"]))
+            elif method == "DELETE" and "/labels/" in path:
+                labels.append(("remove", path.rsplit("/", 1)[1]))
+            elif method != "PATCH":
+                raise AssertionError(f"unexpected call: {method} {path}")
+            return issue
+
+        def paginate(path, limit=1000):
+            return [issue] if "/issues?" in path else list(comments)
+
+        logged: list = []
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            # The report text changes from run to run (scores); only the recommendation decides.
+            (d / "report.md").write_text(f"## Model watch\n\nRun {len(comments) + len(labels)}\n", encoding="utf-8")
+            (d / "seen.txt").write_text("0123456789ab\n", encoding="utf-8")
+            model_watch.save_decision(d, {r: m if isinstance(m, tuple) else ("current-model", m)
+                                          for r, m in rec.items()})
+            if not write_rec:
+                (d / "recommended.json").unlink()
+            with Patched(model_publish__gh=gh, model_publish__paginate=paginate, common__paginate=paginate,
+                         model_publish__summary=lambda text: None, model_publish__log=logged.append):
+                model_publish.publish(d)
+        return logged
+
+    def posts(self, *recs: dict) -> int:
+        """How many comments a series of runs posts, one run per recommendation in RECS."""
+        comments: list = []
+        for rec in recs:
+            self.run_publish(rec, comments, [])
+        return len(comments)
+
+    def test_comment_only_on_a_new_recommendation(self):
+        b, c = {"fix": "model-b"}, {"fix": "model-c"}
+        self.assertEqual(self.posts(b, b, b), 1, "a repeated recommendation was posted again")
+        self.assertEqual(self.posts(b, c), 2, "a new model for the role was not posted")
+        self.assertEqual(self.posts(b, c, b), 3, "a recommendation that came back after another was not posted")
+        both = {"fix": "model-b", "review": "model-r"}
+        self.assertEqual(self.posts(both, {"review": "model-r"}), 1, "a partly applied recommendation was posted")
+        self.assertEqual(self.posts({"review": "model-r"}, both), 2, "an added role was not posted")
+        self.assertEqual(self.posts({"fix": "model-r"}, {"review": "model-r"}), 2,
+                         "the same model for another role was not posted")
+        # Ids the report does not print as commands (model_watch.SAFE_ID) still tell recommendations apart.
+        self.assertEqual(self.posts({"translate": "Org/Model 1"}, {"translate": "Org/Model 2"}), 2)
+        # The same model again, but the role's variable changed since (a maintainer chose another model).
+        self.assertEqual(self.posts({"fix": ("model-a", "model-b")}, {"fix": ("model-c", "model-b")}), 2,
+                         "a recommendation against a changed current model was not posted")
+        # model_watch compares models without a [1m] suffix, so dropping it from the variable changes nothing.
+        self.assertEqual(self.posts({"fix": ("model-a[1m]", "model-b")}, {"fix": ("model-a", "model-b")}), 1,
+                         "dropping [1m] from the current model posted the recommendation again")
+
+    def test_only_the_automations_own_comment_counts(self):
+        comments: list = []
+        self.run_publish({"fix": "model-b"}, comments, [])
+        # A newer comment from another automation is not the newest recommendation.
+        comments.append({"id": 9, "body": "Nothing to fix.\n<!-- agent-fix 1 -->", "user": {"login": common.BOT}})
+        self.run_publish({"fix": "model-b"}, comments, [])
+        self.assertEqual(len(comments), 2, "another automation's newer comment made the recommendation post again")
+        # A person's copy of the recommendation is not the automation's.
+        comments[:] = [dict(comments[0], user={"login": "someone"})]
+        self.run_publish({"fix": "model-b"}, comments, [])
+        self.assertEqual(len(comments), 2, "a person's copy of the recommendation counted")
+
+    def test_label_and_missing_recommendation(self):
+        comments: list = []
+        labels: list = []
+        self.assertEqual(self.run_publish({"fix": "model-b"}, comments, labels), [], "a normal run logged")
+        self.run_publish({}, comments, labels)
+        # The same recommendation after a run without one: the label goes back on, with no second comment.
+        self.run_publish({"fix": "model-b"}, comments, labels)
+        self.assertEqual(labels, [("add", [common.LABEL_NEEDS_HUMAN]), ("remove", common.LABEL_NEEDS_HUMAN),
+                                  ("add", [common.LABEL_NEEDS_HUMAN])])
+        self.assertEqual(len(comments), 1)
+        for _ in range(2):  # no recommended.json, so nothing to compare: every run warns and comments
+            logged = self.run_publish({"fix": "model-b"}, comments, labels, write_rec=False)
+            self.assertTrue(any(m.startswith("::warning::recommended.json") for m in logged), logged)
+        self.assertEqual(len(comments), 3)
 
 
 def generated_deny(script: str) -> set[str]:

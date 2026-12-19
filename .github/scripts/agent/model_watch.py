@@ -31,8 +31,10 @@ Public output (the report in the tracking issue) holds model names and these sco
 prices, capacity or usage figures.
 
     model_watch.py --seen seen.txt --out DIR [--force]
-Writes DIR/report.md, DIR/results.json, DIR/seen.txt and DIR/changed
-("yes" or "no").
+Writes DIR/report.md, DIR/seen.txt, DIR/changed ("yes" or "no") and
+DIR/recommended.json ({role: [current model, recommended model]} for each role
+that should move, which model_publish.py reads to comment only on a new
+recommendation). When it evaluates, also DIR/results.json.
 """
 from __future__ import annotations
 
@@ -475,6 +477,17 @@ def claude_id(m: dict) -> str:
     return mid + "[1m]" if (m.get("max_input_tokens") or 0) >= 1_000_000 else mid
 
 
+def save_decision(out: Path, changed: dict) -> None:
+    """Write DIR/changed ("yes" or "no") and, together with it, DIR/recommended.json: each role that
+    should move, as {role: [current model, recommended model]}. The current model is written the way
+    base() compares it, so adding or dropping a [1m] suffix keeps the recommendation the same.
+    model_publish.py comments on the tracking issue only when this holds a change its newest such
+    comment did not."""
+    (out / "changed").write_text("yes" if changed else "no")
+    (out / "recommended.json").write_text(json.dumps({r: [base(cur), to] for r, (cur, to) in changed.items()},
+                                                     sort_keys=True), encoding="utf-8")
+
+
 # ---------------------------------------------------------------- main
 
 def main() -> int:
@@ -514,7 +527,7 @@ def main() -> int:
     if not (args.force or not seen or new or missing or unset):
         report.append("Nothing new; no evaluation this week.")
         (args.out / "report.md").write_text("\n".join(report), encoding="utf-8")
-        (args.out / "changed").write_text("no")
+        save_decision(args.out, {})
         return 0
 
     by_id = {m["id"]: m for m in chat}
@@ -634,7 +647,7 @@ def main() -> int:
 
     (args.out / "results.json").write_text(json.dumps(scores, indent=1), encoding="utf-8")
     (args.out / "report.md").write_text("\n".join(report) + "\n", encoding="utf-8")
-    (args.out / "changed").write_text("yes" if changed else "no")
+    save_decision(args.out, changed)
     print("\n".join(report))
     return 0
 
