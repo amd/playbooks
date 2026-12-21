@@ -65,6 +65,12 @@ path (`assets/<name>.png`).
 - `playbook.json` for a same-id override may contain just `id` + translated
   `title`/`description`; for a new region-only playbook it should be a full,
   valid `playbook.json` (like an English one).
+- A same-id `playbook.json` is laid over the English one field by field, so a
+  field it leaves out keeps its English value. Set `"localized_only": true` to
+  make it the complete metadata instead: no English field applies, and CI turns
+  off the English fallback for that playbook (`--localized-only`). The website's
+  cards and listings follow the same rule; see
+  [Resolution at render time](../auto-translations/README.md#7-resolution-at-render-time).
 - These files are **not** required to keep code byte-identical to English (that
   rule is only for the machine `auto-translations/`). Human authors own the
   content and may change commands/tools.

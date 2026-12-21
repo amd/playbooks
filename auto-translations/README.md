@@ -164,6 +164,24 @@ The website resolves each file per locale in this order:
 **`localized-playbooks/<locale>/` (human) → `auto-translations/<locale>/` (machine)
 → `playbooks/` (English fallback).**
 
+`playbook.json` is resolved field by field rather than as a whole file, and a
+playbook's cards and listings use the same result as its page:
+- A `localized-playbooks/` override comes first. With `"localized_only": true` it
+  is the complete metadata and no English field applies. Any other override is
+  laid over the English `playbook.json`, field by field. CI applies the same rule
+  in `load_merged_metadata()` in
+  [`run_playbook_tests.py`](../.github/scripts/run_playbook_tests.py).
+- Otherwise the `title` and `description` from this folder, the only translated
+  fields, are laid over the English `playbook.json`.
+- Otherwise the English `playbook.json` is used as is.
+
+Build a card from the same revision as the page it links to, and refresh it when
+the English or the localized `playbook.json` changes. A translation reaches
+`main` days after its English source, through the translation PR, so a card that
+is refreshed only on English changes keeps the English text, or an older
+translation, while its page is already translated
+([#1442](https://github.com/amd/playbooks/issues/1442)).
+
 ---
 
 ## Machine-translation disclaimer
