@@ -130,12 +130,6 @@
         "typeVersion": 1.6
       },
       {
-        "parameters": {
-          "model": "Qwen3.5-35B-A3B-GGUF",
-          "options": {
-            "maxTokens": 1024
-          }
-        },
         "type": "@n8n/n8n-nodes-langchain.lmChatLemonade",
         "typeVersion": 1,
         "position": [
