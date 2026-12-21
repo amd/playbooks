@@ -90,6 +90,12 @@ def apply_env_overrides(cfg):
     linux_driver_map = os.environ.get("ORCHESTRAI_LINUX_DRIVER_SOURCES_JSON")
     if linux_driver_map:
         prov.setdefault("linux_kernel_driver", {})["sources_json"] = linux_driver_map
+    npu_xrt_path = os.environ.get("ORCHESTRAI_RYZENAI_NPU_XRT_PATH")
+    if npu_xrt_path:
+        prov["ryzenai_npu_xrt_path"] = npu_xrt_path
+    artifactory = os.environ.get("ORCHESTRAI_ARTIFACTORY_URL")
+    if artifactory:
+        prov["artifactory_url"] = artifactory
     npu_xrt = os.environ.get("ORCHESTRAI_RYZENAI_NPU_XRT_URL")
     if npu_xrt:
         prov["ryzenai_npu_xrt_url"] = npu_xrt
@@ -212,6 +218,28 @@ WINDOWS_THEROCK_SCRIPT = "InstallationScripts/gfx/windows-therock-tarball.ps1"
 def batch_playbook_ids(batch):
     """The playbook IDs a batch runs, in order, each once whatever its languages."""
     return list(dict.fromkeys(split_key(key)[1] for key in batch.get("playbooks", [])))
+
+
+def ryzenai_npu_xrt_url(prov):
+    """Return (url, problem) for the cvml batches' Ryzen AI NPU/XRT bundle.
+
+    The path under the internal Artifactory is a readable repo variable; the
+    Artifactory base is a secret, so GitHub masks the host wherever the URL
+    is printed. The older full-URL secret is used when no path is set.
+    problem names what to set when there is no usable URL."""
+    path = str(prov.get("ryzenai_npu_xrt_path") or "").strip()
+    if path:
+        if re.search(r"://|\s", path) or ".." in path.split("/"):
+            return "", ("ORCHESTRAI_RYZENAI_NPU_XRT_PATH (must be a path under "
+                        "ORCHESTRAI_ARTIFACTORY_URL, not a URL)")
+        base = str(prov.get("artifactory_url") or "").strip().rstrip("/")
+        if not base:
+            return "", "ORCHESTRAI_ARTIFACTORY_URL"
+        return f"{base}/{path.lstrip('/')}", None
+    legacy = str(prov.get("ryzenai_npu_xrt_url") or "").strip()
+    if legacy:
+        return legacy, None
+    return "", "ORCHESTRAI_RYZENAI_NPU_XRT_PATH"
 
 
 def make_builds(batch, cfg):
@@ -359,11 +387,12 @@ def make_builds(batch, cfg):
                 build_vars["driver_source"] = source
             if sources_json:
                 build_vars["driver_sources_json"] = sources_json
-        # Without an override, linux-npu-xrt.sh installs the Ryzen AI bundle
-        # that ucicd-provisioning pins.
-        npu_xrt_url = prov.get("ryzenai_npu_xrt_url", "")
-        if npu_xrt_url and "cvml" in batch_playbook_ids(batch):
-            build_vars["RAI_NPU_XRT_URL"] = npu_xrt_url
+        if "cvml" in batch_playbook_ids(batch):
+            npu_xrt_url, problem = ryzenai_npu_xrt_url(prov)
+            if problem:
+                missing.append(problem)
+            else:
+                build_vars["RAI_NPU_XRT_URL"] = npu_xrt_url
 
     # Per-playbook extra provisioning scripts (e.g. enabling WSL for playbooks
     # whose Windows flow runs tools inside Ubuntu). Appended only to batches that
