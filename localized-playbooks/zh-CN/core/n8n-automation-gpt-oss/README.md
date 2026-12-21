@@ -20,6 +20,10 @@ n8n 是一个工作流自动化平台，可让你通过可视化的节点编辑�
 
 本 playbook 将指导你搭建一个由 AI 驱动的财经新闻摘要器。它会抓取新华网财经频道，提取关键标题，并使用本机运行的本地 LLM 生成面向投资者的摘要。
 
+<!-- @device:halo_box -->
+> **注意：** 部分 AMD Ryzen AI Halo 系统已预装本 playbook 所需的模型，部分则没有，两种情况均受支持。进行到 **使用 Lemonade 启动模型** 部分时，请检查 Lemonade 中是否已有该模型：如果已有，可以直接加载；如果没有，请先在该部分下载。
+<!-- @device:end -->
+
 ## 你将学到什么
 
 - 如何安装并启动 n8n
@@ -35,9 +39,11 @@ n8n 是一个工作流自动化平台，可让你通过可视化的节点编辑�
 
 n8n 包含一个**原生 Lemonade 节点**（`Lemonade Chat Model`），可提供一等集成体验，无需手动配置。这让把本地 LLM 接入自动化工作流变得更直接。
 
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
 
 <!-- @require:memory-config -->
+<!-- @device:end -->
 
 <!-- @device:halo_box -->
 ## 检查软件更新
@@ -50,16 +56,20 @@ n8n 包含一个**原生 Lemonade 节点**（`Lemonade Chat Model`），可提�
 <!-- @require:driver -->
 <!-- @device:end -->
 
+<!-- @require = dependency docs rendered on the website; @prereq = CI-only, validated and auto-installed before tests (never rendered) -->
+
 <!-- @os:windows -->
 <!-- @require:lemonade,nodejs -->
-<!-- @prereq:n8n -->
+<!-- @prereq:n8n,lemonade,nodejs -->
 <!-- @os:end -->
 
 <!-- @os:linux -->
+<!-- Linux runs n8n as a Podman container (see compose.yml below), so Node.js and a host n8n install are not required; podman is the only extra prerequisite. -->
 <!-- @require:lemonade,podman -->
+<!-- @prereq:podman -->
 <!-- @os:end -->
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 <!-- @prereq:lemonade-models-qwen3-5-35b-a3b -->
 <!-- @var:id=lemonade_model value="Qwen3.5-35B-A3B-GGUF" -->
 <!-- @device:end -->
@@ -197,12 +207,26 @@ npm -v
 
 ## 安装 n8n
 <!-- @os:windows -->
-使用 npm 全局安装 n8n。
+> [!IMPORTANT]
+> **n8n 仅支持 Node.js 20.19 至 24.x**
+> （[n8n 安装文档](https://docs.n8n.io/deploy/host-n8n/install-options/install-with-npm)）。
+> nodejs.org 上的当前版本比这更新。在 Windows 上使用 Node 26 安装 n8n 会因 `EBADPLATFORM` 或原生构建错误而失败，
+> 由此得到的安装也会抛出 `MODULE_NOT_FOUND`。继续之前请确认你的版本：
+>
+> ```cmd
+> node --version
+> ```
+>
+> 如果版本不在 20.19&ndash;24.x 范围内，请使用
+> [nvm-windows](https://github.com/coreybutler/nvm-windows)（`nvm install 24.10.0 && nvm use 24.10.0`）安装受支持的版本。
+
+使用 npm 全局安装 n8n。请固定版本——在撰写本文时，最新的 n8n 版本把一个仅限 Linux 的二进制文件声明为硬依赖，
+在 Windows 上无论使用哪个受支持的 Node 版本，都会因 `EBADPLATFORM` 而安装失败：
 
 > **注意**：你可能会看到一些 npm 警告，这是正常现象。
 
 ```bash
-npm install -g n8n
+npm install -g n8n@2.45.6
 ```
 
 <!-- @test:id=n8n-version timeout=60 hidden=True -->
@@ -315,16 +339,16 @@ n8n 会启动一个本地 Web 服务器。按 `'o'`，或打开浏览器访问 `
 
 > **提示**：使用 n8n 时请保持终端窗口打开。关闭终端可能会停止服务器。
 
-## 启动 Lemonade
+## 使用 Lemonade 启动模型
 
 Lemonade 是运行模型并连接 n8n 的本地服务器。
 
 <!-- @os:linux -->
-点击任务栏中的 Lemonade 图标打开 Lemonade GUI。你可以在这里浏览模型和后端，并加载预安装模型。
+点击任务栏中的 Lemonade 图标打开 Lemonade GUI。你可以在这里浏览模型和后端，下载尚未安装的模型并加载它。出厂时已预装该模型的系统可以直接加载。
 <!-- @os:end -->
 
 <!-- @os:windows -->
-点击 Lemonade 图标打开 Lemonade GUI。右键单击托盘图标打开应用。之后，你可以添加模型、后端，并加载预安装模型。
+点击 Lemonade 图标打开 Lemonade GUI。右键单击托盘图标打开应用。你可以在这里浏览模型和后端，下载尚未安装的模型并加载它。出厂时已预装该模型的系统可以直接加载。
 <!-- @os:end -->
 
 >**提示**：运行后，也可以通过 http://localhost:13305 访问 Lemonade GUI。
@@ -334,26 +358,26 @@ Lemonade 是运行模型并连接 n8n 的本地服务器。
 <!-- @device:halo_box -->
 <!-- @os:linux -->
 ```bash
-lemonade run Qwen3.5-35B-A3B-GGUF --llamacpp vulkan
+lemonade run ${lemonade_model} --llamacpp vulkan
 ```
 <!-- @os:end -->
 
 <!-- @os:windows -->
 ```powershell
-lemonade run Qwen3.5-35B-A3B-GGUF --llamacpp vulkan
+lemonade run ${lemonade_model} --llamacpp vulkan
 ```
 <!-- @os:end -->
 <!-- @device:end -->
 
-<!-- @device:halo -->
+<!-- @device:halo,grgh -->
 ```bash
-lemonade run Qwen3.5-35B-A3B-GGUF --llamacpp vulkan
+lemonade run ${lemonade_model} --llamacpp vulkan
 ```
 <!-- @device:end -->
 
 <!-- @device:stx,krk,rx7900xt,rx9070xt,r9700 -->
 ```bash
-lemonade run Qwen3.5-9B-GGUF --llamacpp vulkan
+lemonade run ${lemonade_model} --llamacpp vulkan
 ```
 <!-- @device:end -->
 
@@ -361,7 +385,7 @@ lemonade run Qwen3.5-9B-GGUF --llamacpp vulkan
 
 如果通过 Lemonade 默认源直接下载模型失败，可以让 Lemonade 从 ModelScope 源拉取对应的 GGUF 模型，然后再运行该模型。
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 ```bash
 lemonade pull --source modelscope unsloth/Qwen3.5-35B-A3B-GGUF:Q4_K_M
 lemonade run Qwen3.5-35B-A3B-GGUF-Q4_K_M --llamacpp vulkan
@@ -393,10 +417,10 @@ lemonade run Qwen3.5-9B-GGUF-Q4_K_M --llamacpp vulkan
 我们已经提供了一个可直接导入的预构建工作流：
 
 1. 下载以下工作流文件：[financial-news-workflow.json](assets/financial-news-workflow.json)
-2. 点击 **Start from Scratch** 打开工作流编辑器。或者点击左上角的 + 按钮，然后选择 **Add workflow**。
+2. 点击 **Start from Scratch** 打开工作流编辑器。或者点击左上角的 **+** 按钮，选择 **New workflow**，然后选择 **Build workflow**。
 3. 点击右上角的 **...** 菜单（三个点），选择 **Import from file**
 4. 选择已下载的 `financial-news-workflow.json` 文件
-5. 工作流会出现在画布上
+5. 工作流会出现在画布上。双击 Lemonade 节点，确认已选中所需模型。
 
 
 ### 步骤 3：理解工作流
@@ -426,7 +450,7 @@ lemonade run Qwen3.5-9B-GGUF-Q4_K_M --llamacpp vulkan
 1. 在 n8n 中双击 **Lemonade Chat Model** 节点
 2. 在 **Credential to connect with** 下拉菜单中选择 **Create New Credential**
 3. 输入下表中的值，然后点击保存。
-4. 选择你已经在 Lemonade Server 中加载的对应模型。
+4. 在 **Model** 下选择 **`${lemonade_model}`**，即推荐用于你硬件的版本。你已加载的其他模型也可以使用。
 
   | 字段 | 值 |
   |-------|-------|
@@ -435,7 +459,7 @@ lemonade run Qwen3.5-9B-GGUF-Q4_K_M --llamacpp vulkan
 
 > **注意**：测试前，请在终端运行 `lemonade status`，确认 Lemonade server 正在运行。
 <!-- @device:halo_box -->
-> 此工作流使用 `Qwen3.5-35B-A3B-GGUF`，并已在 Lemonade 中预安装。你可以在 Lemonade Chat Model 节点设置中改用其他已加载模型。
+> 在 Ryzen AI Halo 上，我们推荐使用 `${lemonade_model}`。部分系统出厂时已预装该模型；如果列表中没有它，请先在 Lemonade 中下载。
 <!-- @device:end -->
 
 ### 步骤 5：测试工作流

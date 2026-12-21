@@ -15,6 +15,10 @@ ComfyUI 是一个功能强大、基于节点的 Stable Diffusion 及其他扩散
 
 本教程将教你如何在你的 GPU 上使用 ComfyUI 搭配 Z Image Turbo 模型来生成高质量的 AI 图像。
 
+<!-- @device:halo_box -->
+> **注意：** 部分 AMD Ryzen AI Halo 系统已预装本教程所需的模型，部分则没有，两种情况均受支持。进行到“下载模型”部分时，请检查 ComfyUI 中是否已有该模型：如果已有，可以跳过下载；如果没有，请按照该部分的步骤下载。
+<!-- @device:end -->
+
 ## 你将学到什么
 
 - 如何启动 ComfyUI 并加载 Z-Image Turbo 模板
@@ -22,9 +26,11 @@ ComfyUI 是一个功能强大、基于节点的 Stable Diffusion 及其他扩散
 - 生成图像并调整生成参数
 - 保存和分享工作流
 
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
 
 <!-- @require:memory-config -->
+<!-- @device:end -->
 
 <!-- @device:halo_box -->
 ## 检查软件更新
@@ -40,7 +46,7 @@ ComfyUI 是一个功能强大、基于节点的 Stable Diffusion 及其他扩散
 
 <!-- @os:linux -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 **授予你的用户访问 GPU 设备的权限**（需要注销并重新登录才能生效）：
 
 ```bash
@@ -293,12 +299,13 @@ echo "OK: ComfyUI server is reachable!"
   <img src="assets/new_installer.png" alt="ComfyUI Desktop Launcher and Installer" width="600"/>
 </p>
 
-然后，点击应用顶部中间的 ComfyUI 按钮，这会打开一个设置标签，打开存储标签，并确保路径设置如下，以访问预装的模型。
+然后，点击应用顶部中间的 ComfyUI 按钮，这会打开一个设置标签。如果你的 Halo 设备预装了模型，请打开存储标签，并确保路径设置如下，以访问预装的模型。
 
 <p align="center">
   <img src="assets/models_storage.png" alt="ComfyUI Desktop Menu Storage Tab" width="600"/>
 </p>
 
+否则，请按照模板中的提示安装模型。
 
 <!-- @os:end -->
 
@@ -312,7 +319,7 @@ echo "OK: ComfyUI server is reachable!"
 <!-- @os:end -->
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 <!-- @os:windows -->
 要在 Windows 上启动 ComfyUI，只需点击桌面上的 ComfyUI 快捷方式即可。
 <!-- @os:end -->
@@ -354,6 +361,7 @@ ComfyUI 会启动一个本地网络服务器。打开浏览器并访问 `http://
 ## 下载模型
 
 <!-- @require:comfyui-models -->
+<!-- @prereq:comfyui-models -->
 
 ## 理解界面
 
@@ -458,6 +466,7 @@ for _ in range(600):
  time.sleep(1)
 
 print("No outputs after waiting.")
+print("history status:", json.dumps(entry.get("status", {})))  # surfaces the ComfyUI node/execution error
 sys.exit(1)
 '@ | & $py -
  if ($LASTEXITCODE -ne 0) { throw "Workflow submit/generation failed" }
@@ -536,6 +545,7 @@ for _ in range(600):
  time.sleep(1)
 
 print("No outputs after waiting.")
+print("history status:", json.dumps(entry.get("status", {})))  # surfaces the ComfyUI node/execution error
 sys.exit(1)
 PY
 ```
@@ -568,6 +578,18 @@ ls -1t ComfyUI/output/*.png | head -n 5
 <!-- @test:end --> 
 <!-- @os:end -->
 
+
+<!-- @os:linux -->
+## 优化注意力机制以提升性能
+
+现在你已经生成了一张图像，接下来可以调整 ComfyUI 计算**注意力**的方式，让你的 AMD GPU 发挥出最佳性能。在 ROCm 上，注意力后端通过 `--use-pytorch-cross-attention`（上文启动步骤中使用的标志）或 `--use-flash-attention` 等启动标志来选择，它对生成速度、内存占用和稳定性都有显著影响。
+
+这篇可选阅读的 AMD ROCm 博客针对 AMD 平台做了实用的解析，介绍了可用的后端（PyTorch SDPA/AOTriton、Flash Attention/CK Tile、Sage Attention 和 xformers）、每种后端与 ROCm 的对应关系，以及应根据工作负载选择哪个标志：
+
+> **可选（获得最佳性能）：** [了解用于图像和视频生成的注意力算法及其后端](https://rocm.blogs.amd.com/software-tools-optimization/comfyui-fa-backends/README.html)
+
+该指南给出的简单经验法则是：`--use-pytorch-cross-attention`（PyTorch SDPA）是 AMD 上最稳妥的默认选项，而 `--use-flash-attention` 通常能提供最佳的原始性能。使用不同的标志重新启动 ComfyUI 并比较生成时间，找出最适合你的模型和 GPU 的方案。
+<!-- @os:end -->
 
 ## 调整生成参数
 

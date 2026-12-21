@@ -20,13 +20,17 @@ SPDX-License-Identifier: MIT
 
 本教程演示了如何使用 Cline、VS Code 和 LM Studio，完全在本机运行编程智能体。
 
+<!-- @device:halo_box -->
+> **注意：** 部分 AMD Ryzen AI Halo 系统已预装本教程所需的模型，部分则没有，两种情况均受支持。进行到 **启动并配置 LM Studio** 部分时，请检查 LM Studio 中是否已有该模型：如果已有，可以直接加载；如果没有，请先在该部分下载。
+<!-- @device:end -->
+
 ## 你将学到什么
 
 * 如何运行带有 Cline 编程智能体的 VS Code，以辅助软件工程任务。
 * 如何配置 Cline，使其与 LM Studio 通信，以本地推理编程智能体。
 * 如何使用本地编程智能体解决实际的软件工程任务。
 
-<!-- @device:halo_box,halo,stx,krk -->
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
 
 <!-- @require:memory-config -->
@@ -41,7 +45,9 @@ SPDX-License-Identifier: MIT
 
 ## 安装软件先决条件
 
+<!-- @require = dependency docs rendered on the website; @prereq = CI-only, validated and auto-installed before tests (never rendered) -->
 <!-- @require:lmstudio,vscode -->
+<!-- @prereq:lmstudio-models-qwen3-coder-30b,lmstudio,vscode -->
 
 ## 启动并配置 LM Studio
 

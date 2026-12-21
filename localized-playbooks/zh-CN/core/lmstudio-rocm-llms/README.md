@@ -13,6 +13,10 @@ SPDX-License-Identifier: MIT
 
 LM Studio 是一个功能强大的图形界面工具，底层封装了 [llama.cpp](https://github.com/ggml-org/llama.cpp)，同时也提供用于本地模型服务的[兼容 OpenAI 的端点](https://lm-studio.cn/docs/developer/openai-compat)。LM Studio 提供了简单而强大的界面，便于下载和部署模型。对于 AMD 用户，LM Studio 同时提供 Vulkan 和 AMD ROCm™ software 后端（在 LM Studio 中称为 runtimes）。
 
+<!-- @device:halo_box -->
+> **注意：** 部分 AMD Ryzen AI Halo 系统已预装本教程所需的模型，部分则没有，两种情况均受支持。进行到 **下载模型** 部分时，请检查 LM Studio 中是否已有该模型：如果已有，可以跳过下载；如果没有，请按照该部分的步骤下载。
+<!-- @device:end -->
+
 
 ## 你将学到什么
 - 如何配置并使用 LM Studio 充分利用本地硬件
@@ -20,9 +24,11 @@ LM Studio 是一个功能强大的图形界面工具，底层封装了 [llama.cp
 - 如何通过兼容 OpenAI 的 API 提供模型服务，为自定义工作流和应用提供支持
 
 
+<!-- @device:halo_box,halo,grgh,stx,krk -->
 ## 设置内存配置
 
 <!-- @require:memory-config -->
+<!-- @device:end -->
 
 <!-- @device:halo_box -->
 ## 检查软件更新
@@ -45,20 +51,23 @@ LM Studio 是一个功能强大的图形界面工具，底层封装了 [llama.cp
 <!-- @device:end -->
 
 <!-- @require:lmstudio -->
+<!-- @prereq:lmstudio -->
 
 ## 下载模型
 
-<!-- @var:id=lms_model device=halo,halo_box value="qwen3.5-35b-a3b" -->
+<!-- @var:id=lms_model device=halo,grgh,halo_box value="qwen3.5-35b-a3b" -->
 <!-- @var:id=lms_model device=stx,krk,rx7900xt,rx9070xt,r9700 value="qwen3.5-9b" -->
-<!-- @var:id=model_name device=halo,halo_box value="Qwen3.5-35B-A3B" -->
+<!-- @var:id=model_name device=halo,grgh,halo_box value="Qwen3.5-35B-A3B" -->
 <!-- @var:id=model_name device=stx,krk,rx7900xt,rx9070xt,r9700 value="Qwen3.5 9B" -->
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 <!-- @require:lmstudio-models-qwen3-35b-a3b -->
+<!-- @prereq:lmstudio-models-qwen3-35b-a3b -->
 <!-- @device:end -->
 
 <!-- @device:stx,krk,rx7900xt,rx9070xt,r9700 -->
 <!-- @require:lmstudio-models-qwen3-9b -->
+<!-- @prereq:lmstudio-models-qwen3-9b -->
 <!-- @device:end -->
 
 ## 与 LLM 聊天
@@ -136,7 +145,7 @@ lms chat "$ID" -p "Reply with exactly: OK"
 <!-- @test:end -->
 <!-- @os:end -->
 
-<!-- @device:halo,halo_box -->
+<!-- @device:halo,grgh,halo_box -->
 <p align="center">
   <img src="assets/chat-qwen-35b.png" alt="在 LM Studio 上与 ${model_name} 聊天" width="600"/>
 </p>
@@ -208,7 +217,7 @@ curl -s http://127.0.0.1:1234/v1/models
     ```
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
 **授予当前用户访问 GPU 设备的权限**（注销并重新登录后生效）：
 
 ```bash
@@ -237,7 +246,7 @@ sudo usermod -aG render,video $LOGNAME
 
 <!-- @device:end -->
 
-<!-- @device:halo,stx,krk,rx7900xt,rx9070xt,r9700 -->
+<!-- @device:halo,grgh,stx,krk,rx7900xt,rx9070xt,r9700 -->
     在 Windows 上，在你选择的目录中打开终端，然后运行以下命令创建 venv。
     ```bash
     python -m venv lmstudio-env

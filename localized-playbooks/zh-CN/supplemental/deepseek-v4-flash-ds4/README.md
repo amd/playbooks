@@ -31,6 +31,9 @@ SPDX-License-Identifier: MIT
 
 ## 安装软件先决条件
 
+<!-- @require = dependency docs rendered on the website; @prereq = CI-only, validated and auto-installed before tests (never rendered) -->
+<!-- @prereq:podman,distrobox,ds4-cockpit,ds4-toolbox-image -->
+
 > **此配置的系统要求（单节点 IQ2_XXS，126k 上下文）：**
 > - 一台具有 **至少 128 GB 统一内存** 的 Strix Halo 系统。
 > - **BIOS 专用显存（UMA 帧缓冲区）设置为最小值**，以便共享内存池尽可能大。

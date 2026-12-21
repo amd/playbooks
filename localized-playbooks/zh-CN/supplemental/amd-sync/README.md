@@ -122,7 +122,7 @@ AMD Sync 可在 Windows 11 和 Linux 上运行，请下载适用于你操作系�
 
 ### 尝试使用 VS Code
 
-首次启动时，请尝试使用 **VS Code**。
+首次启动时，请尝试使用 **VS Code**。以下说明适用于 Linux，Windows 上的体验与之类似。
 
 1. 将**目录**保留为默认的 `~/Documents/AMD_Sync`。
 2. 点击 **VS Code**。
