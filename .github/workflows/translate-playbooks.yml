@@ -144,6 +144,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: LLM settings are set
+        # Fail fast instead of a default: an unset judge would fall back to the
+        # translator model (the script only warns), and an unset provider silently
+        # to the OpenAI format.
+        run: |
+          missing=""
+          for v in LLM_PROVIDER LLM_BASE_URL LLM_MODEL LLM_JUDGE_MODEL LLM_EXTRA_HEADERS; do
+            [ -n "${!v:-}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Set these repository variables (LLM_EXTRA_HEADERS is a secret):$missing"
+            exit 1
+          fi
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
