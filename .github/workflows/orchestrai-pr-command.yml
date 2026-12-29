@@ -20,7 +20,7 @@
 # (orchestrai_command.py).
 #
 # Only users with write access (OWNER/MEMBER/COLLABORATOR) can trigger it, since
-# it runs internal hardware with the OrchestrAI pipeline secrets. issue_comment runs from the
+# it runs internal hardware with this repository's OrchestrAI access. issue_comment runs from the
 # default branch, so this file must be on the default branch to take effect.
 #
 # The controller (.github/scripts and orchestrai-config.yml) always comes from
@@ -31,7 +31,7 @@
 # test-playbooks-orchestrai.yml on the branch.
 #
 # Requires ORCHESTRAI_WAIT_RUNNER (a self-hosted runner label): the Test jobs
-# (one per batch) wait for machines and the build, up to 16 h.
+# (one per batch) wait for machines and the run, up to 16 h.
 
 name: OrchestrAI PR command
 
@@ -67,6 +67,7 @@ jobs:
       has_entries: ${{ steps.prepare-matrices.outputs.has_entries }}
       run_ids: ${{ steps.trigger.outputs.run_ids }}
       run_urls: ${{ steps.trigger.outputs.run_urls }}
+      unconfirmed: ${{ steps.trigger.outputs.unconfirmed }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
       head_ref: ${{ steps.pr.outputs.head_ref }}
       filters: ${{ steps.detect.outputs.filters }}
@@ -86,7 +87,7 @@ jobs:
           py() { printf '%s' "$data" | python3 -c "import sys,json;print(json.load(sys.stdin)$1)"; }
           # SECURITY: only same-repo PRs. issue_comment carries the repo secrets
           # even for fork PRs, so allowing forks would let untrusted PR code run
-          # on internal hardware with the OrchestrAI pipeline token. Refuse forks outright.
+          # on internal hardware with this repository's OrchestrAI access. Refuse forks outright.
           HEAD_REPO_FULL=$(py "['head']['repo']['full_name']")
           if [ "$HEAD_REPO_FULL" != "$REPO" ]; then
             echo "fork=true" >> "$GITHUB_OUTPUT"
@@ -197,7 +198,7 @@ jobs:
           BATCH_JOBS: "true"  # one Test job per batch: bound the batch matrix
         run: python3 .orc/.github/scripts/orchestrai_prepare_matrices.py
 
-      - name: Trigger OrchestrAI pipeline builds (PR code)
+      - name: Start the OrchestrAI runs (PR code)
         id: trigger
         if: steps.pr.outputs.fork == 'false' && steps.prepare-matrices.outputs.has_entries == 'true'
         env:
@@ -246,7 +247,7 @@ jobs:
 
   test-batches:
     # One job per batch (not per playbook), every language together: it waits
-    # on the batch's build once and resolves each playbook from it, as the
+    # for the batch's run once and resolves each playbook from its results, as the
     # nightly's batch jobs do (test-playbooks-orchestrai.yml), without their
     # automatic retry: comment !orc again to re-run what did not run. Each job
     # waits for its own batch and prints its progress as it happens.
@@ -258,9 +259,9 @@ jobs:
     runs-on: ${{ vars.ORCHESTRAI_WAIT_RUNNER }}
     permissions:
       contents: read
-      id-token: write  # GitHub OIDC token: poll this batch's OrchestrAI run
+      id-token: write  # GitHub OIDC token: read this batch's OrchestrAI run and results
     # The Test job waits for its batch to get machines (acquire_timeout, 360 min,
-    # + 30 min) and then for the build itself (max_duration, 480 min, + 30):
+    # + 30 min) and then for the run to end (max_duration, 480 min, + 30):
     # 900 min, plus up to 60 min for checkout, the verdicts and the upload.
     timeout-minutes: 960
     # A batch with no required playbook shows its failures without failing the run.
@@ -284,47 +285,32 @@ jobs:
       # The controller's revision (this workflow's), not the PR head.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      # The wait steps never fail the job by themselves: a batch that got no
-      # build resolves as NOT_RUN, and "Batch result" decides the job from the
-      # verdicts.
-      - name: Wait for the batch's build to start
-        id: build
-        continue-on-error: true
-        # Each batch is handed off as soon as its own build starts, so a batch
-        # still queued for machines never holds back the others.
-        env:
-          RUN_ID: ${{ fromJson(needs.command.outputs.run_ids || '{}')[matrix.batch_id] }}
-          BATCH_ID: ${{ matrix.batch_id }}
-        run: python3 .github/scripts/orchestrai_trigger.py --await-build
-
-      - name: Wait for OrchestrAI pipeline build
+      # The wait never fails the job by itself: the next step judges every
+      # playbook from the run's results, and "Batch result" decides the job from
+      # the verdicts. Each job waits for its own batch's run, so a batch still
+      # queued for machines never holds back the others.
+      - name: Wait for the batch's OrchestrAI run
         id: wait
         continue-on-error: true
         env:
-          STARTED_BUILD_URL: ${{ steps.build.outputs.build_url }}
-          BATCH_ID: ${{ matrix.batch_id }}
-          ORCHESTRAI_PIPELINE_USER: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
-          ORCHESTRAI_PIPELINE_TOKEN: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
-          # The live progress follower (orchestrai_follow.py) also reads the run,
-          # and which playbooks the batch runs, to name its sessions.
           RUN_ID: ${{ fromJson(needs.command.outputs.run_ids || '{}')[matrix.batch_id] }}
-          FOLLOW_PLAYBOOKS: ${{ toJson(matrix.playbooks) }}
-        run: bash .github/scripts/orchestrai_wait_build.sh
+          BATCH_ID: ${{ matrix.batch_id }}
+        run: python3 .github/scripts/orchestrai_trigger.py --await-run
 
-      # Each playbook's verdict: PASSED, FAILED, or NOT_RUN/INTERRUPTED
-      # (infrastructure: the batch never produced results for it), which the PR
-      # comment counts apart from test failures. A localized playbook that ran
+      # Each playbook's verdict: PASSED, FAILED, NOT_RUN/INTERRUPTED
+      # (infrastructure: it never executed or was cut off) or REPORTING_ERROR (its
+      # result could not be read), which the PR comment counts apart from test
+      # failures. A localized playbook that ran
       # its English version's tests reports that result. !cancelled(): a
       # cancelled job must reach the cancel step below first.
       - name: Resolve every playbook's verdict
         if: "!cancelled()"
         env:
-          BUILD_URL: ${{ steps.wait.outputs.build_url }}
+          RUN_ID: ${{ fromJson(needs.command.outputs.run_ids || '{}')[matrix.batch_id] }}
+          START_UNCONFIRMED: ${{ contains(fromJson(needs.command.outputs.unconfirmed || '[]'), matrix.batch_id) }}
           BATCH_JSON: ${{ toJson(matrix) }}
           RUN_URL: ${{ fromJson(needs.command.outputs.run_urls || '{}')[matrix.batch_id] }}
           JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}
-          ORCHESTRAI_PIPELINE_USER: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
-          ORCHESTRAI_PIPELINE_TOKEN: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
           DEFER_EXIT: "1"  # "Batch result" decides the job
         run: python3 .github/scripts/orchestrai_batch_verdict.py
 

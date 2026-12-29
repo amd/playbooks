@@ -7,8 +7,8 @@
 # Runs each playbook on real AMD hardware through the OrchestrAI Control Plane.
 # Detect & Trigger starts one run per hardware batch with a GitHub OIDC token;
 # Each Test job then waits for its own batch's run, shows its progress live in
-# its log (orchestrai_follow.py), and reports each playbook's result from the
-# batch's pipeline build. Settings and access rules: .github/orchestrai-config.yml.
+# its log, and reports each playbook's result from the run's own test results
+# (orchestrai_verdict.py). Settings and access rules: .github/orchestrai-config.yml.
 #
 # - pull_request: the playbooks whose tests the PR changed (build_test_matrix.py),
 #   at the PR's head commit, on one device per family (APU, Radeon) and OS
@@ -23,12 +23,13 @@
 # - workflow_dispatch: the playbooks, devices, OSes and ref you pick.
 #
 # Required repo secrets:   ORCHESTRAI_PIPELINE_USER, ORCHESTRAI_PIPELINE_TOKEN
-#   (read the pipeline builds; the workflow no-ops on a fork without them)
+#   (only their presence is checked: a fork without them, or a fork's pull
+#   request, runs nothing. Runs and results are read with the OIDC token.)
 # Required repo variables: ORCHESTRAI_V2_CI_API_URL, ORCHESTRAI_V2_OIDC_AUDIENCE,
 #   ORCHESTRAI_V2_PORTAL_URL, ORCHESTRAI_V2_WORKSPACE, and for ReportPortal
 #   reporting ORCHESTRAI_V2_RP_CREDENTIAL / ORCHESTRAI_V2_RP_PROJECT.
 #   ORCHESTRAI_WAIT_RUNNER: a self-hosted runner label that reaches OrchestrAI.
-#   Each Test job waits there for its batch's machines and build, and one retry
+#   Each Test job waits there for its batch's machines and run, and one retry
 #   (up to 24 h); GitHub-hosted runners stop a job at 6 h.
 # Optional repo variables: ORCHESTRAI_REPORTING (reportportal|api, for runs
 #                          without inputs; default reportportal)
@@ -323,7 +324,7 @@ jobs:
             echo "::error::Set the repository variable ORCHESTRAI_WAIT_RUNNER to a self-hosted runner label: the Test jobs run up to 24 h"; exit 1
           fi
 
-      - name: Trigger OrchestrAI pipeline builds
+      - name: Start the OrchestrAI runs
         id: trigger
         if: steps.gate.outputs.enabled == 'true' && steps.prepare-matrices.outputs.has_entries == 'true'
         env:
@@ -379,9 +380,9 @@ jobs:
 
   test-batches:
     # One job per batch (not per playbook), its English and localized playbooks
-    # together: it waits on the batch's build once and resolves each playbook
-    # from it, so a full run needs ~1 runner per batch instead of one per
-    # playbook. Each job waits for its own batch and prints its progress as it
+    # together: it waits for the batch's run once and resolves each playbook
+    # from its results, so a full run needs ~1 runner per batch instead of one
+    # per playbook. Each job waits for its own batch and prints its progress as it
     # happens, so every batch shows in the graph and on the PR while it runs.
     name: "${{ matrix.label }} (${{ matrix.count }} playbooks)"
     needs: detect-and-trigger
@@ -391,11 +392,11 @@ jobs:
     runs-on: ${{ vars.ORCHESTRAI_WAIT_RUNNER }}
     permissions:
       contents: read
-      id-token: write  # GitHub OIDC token: poll this batch's OrchestrAI run
+      id-token: write  # GitHub OIDC token: read this batch's OrchestrAI run and results
     # Each attempt waits for machines (acquire_timeout 360 min + 30) and then for
-    # the build (max_duration 480 min + 30): up to 900 min. The retry starts only
-    # while a whole attempt still fits (RETRY_START_LIMIT_MINUTES below), so the
-    # job stays within 24 h, the GITHUB_TOKEN's lifetime.
+    # the run to end (max_duration 480 min + 30): up to 900 min. The retry starts
+    # only while a whole attempt still fits (RETRY_START_LIMIT_MINUTES below), so
+    # the job stays within 24 h, the GITHUB_TOKEN's lifetime.
     timeout-minutes: 1440
     # A batch with no required playbook shows its failures without failing the run.
     continue-on-error: ${{ toJson(matrix.required) == '[]' }}
@@ -424,54 +425,38 @@ jobs:
       - name: Record the job's start
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
-      # The wait steps never fail the job by themselves: a batch that got no build
-      # resolves as NOT_RUN, which the retry may recover, and "Batch result"
-      # decides the job from the final verdicts.
-      - name: Wait for the batch's build to start
-        id: build
-        continue-on-error: true
-        env:
-          RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
-          BATCH_ID: ${{ matrix.batch_id }}
-        run: python3 .github/scripts/orchestrai_trigger.py --await-build
-
-      - name: Wait for OrchestrAI pipeline build
+      # The wait never fails the job by itself: the next step judges every
+      # playbook from the run's results, and "Batch result" decides the job from
+      # the final verdicts. It succeeds once the run has ended, whatever its
+      # result.
+      - name: Wait for the batch's OrchestrAI run
         id: wait
         continue-on-error: true
         env:
-          STARTED_BUILD_URL: ${{ steps.build.outputs.build_url }}
-          BATCH_ID: ${{ matrix.batch_id }}
-          ORCHESTRAI_PIPELINE_USER: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
-          ORCHESTRAI_PIPELINE_TOKEN: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
-          # The live progress follower (orchestrai_follow.py) also reads the run,
-          # and which playbooks the batch runs, to name its sessions.
           RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
-          FOLLOW_PLAYBOOKS: ${{ toJson(matrix.playbooks) }}
-          FOLLOW_MACHINES_PER_HW_GROUP: ${{ github.event.inputs.machines_per_hw_group || '' }}
-        run: bash .github/scripts/orchestrai_wait_build.sh
+          BATCH_ID: ${{ matrix.batch_id }}
+        run: python3 .github/scripts/orchestrai_trigger.py --await-run
 
       # !cancelled(): a cancelled job must reach the cancel step below without
-      # first resolving the whole batch against a pipeline that may not answer.
+      # first resolving the whole batch against an API that may not answer.
       - name: Resolve every playbook's verdict
         if: "!cancelled()"
         env:
-          BUILD_URL: ${{ steps.wait.outputs.build_url }}
+          RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
+          START_UNCONFIRMED: ${{ contains(fromJson(needs.detect-and-trigger.outputs.unconfirmed || '[]'), matrix.batch_id) }}
           BATCH_JSON: ${{ toJson(matrix) }}
           RUN_URL: ${{ fromJson(needs.detect-and-trigger.outputs.run_urls || '{}')[matrix.batch_id] }}
           JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}
-          ORCHESTRAI_PIPELINE_USER: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
-          ORCHESTRAI_PIPELINE_TOKEN: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
           DEFER_EXIT: "1"  # the job's result is decided after the retry below
         run: python3 .github/scripts/orchestrai_batch_verdict.py
 
       # One new OrchestrAI run, usually on another machine, for the playbooks that
-      # provably never executed (orchestrai_verdict.RETRY_CAUSES: no build, or
-      # planned but never started) -- never a failed test, a test cut off
-      # mid-run (a hang looks the same as a lost machine), or results that could
-      # not be read. And only when the first run has certainly ended: its build
-      # was seen to finish (a wait that gave up proves nothing), and the Control
-      # Plane reports the run terminal and not cancelled, with no build the job
-      # did not see (that build may have run them). Anything less is
+      # provably never executed (orchestrai_verdict.RETRY_CAUSES: OrchestrAI
+      # recorded their test as not run, or the run ended before any test started)
+      # -- never a failed test, a test cut off mid-run (a hang looks the same as a
+      # lost machine), or a result that could not be read (REPORTING_ERROR). And
+      # only when the first run has certainly ended: the wait saw it end, and the
+      # Control Plane reports it terminal and not cancelled. Anything less is
       # reported and left alone, so two runs never hold the same playbooks.
       # Repo variable ORCHESTRAI_RETRY_NOT_RUN=false turns this off. The retry
       # steps use !cancelled(), not always(): a cancelled or timed-out job must
@@ -482,7 +467,6 @@ jobs:
         env:
           BATCHES: ${{ needs.detect-and-trigger.outputs.batches }}
           BATCH_ID: ${{ matrix.batch_id }}
-          FIRST_BUILD_URL: ${{ steps.build.outputs.build_url }}
           FIRST_WAIT: ${{ steps.wait.outcome }}
           FIRST_UNCONFIRMED: ${{ contains(fromJson(needs.detect-and-trigger.outputs.unconfirmed || '[]'), matrix.batch_id) }}
           RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
@@ -500,24 +484,18 @@ jobs:
           if [ "$FIRST_UNCONFIRMED" = "true" ]; then
             skip "the first run's start got no definite answer; it may have started"
           fi
-          if [ -n "$FIRST_BUILD_URL" ] && [ "$FIRST_WAIT" != "success" ]; then
-            skip "the first build was not seen to finish (${FIRST_BUILD_URL}); it may still be running"
+          if [ -n "$RUN_ID" ] && [ "$FIRST_WAIT" != "success" ]; then
+            skip "the first run was not seen to end; it may still be active"
           fi
           status_file=$(mktemp)
           GITHUB_OUTPUT="$status_file" python3 .github/scripts/orchestrai_trigger.py --run-status || true
           status=$(sed -n 's/^status=//p' "$status_file")
-          run_build=$(sed -n 's/^build_url=//p' "$status_file")
           case "$status" in
             never_started|passed|failed|unstable|error) ;;
             cancelled) skip "the first run was cancelled" ;;
             "") skip "the first run's state could not be read; it may still be queued or running" ;;
             *) skip "the first run is still ${status}" ;;
           esac
-          # A build this job never saw (the wait gave up or could not read the
-          # run) may have run these playbooks: report them, never run them twice.
-          if [ -z "$FIRST_BUILD_URL" ] && [ -n "$run_build" ]; then
-            skip "the first run started a build this job did not see (${run_build}); they may have run there"
-          fi
           echo "Retrying (did not run): $(tr "\n" " " <<< "$retry")"
           RETRY="$retry" python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
@@ -578,46 +556,28 @@ jobs:
           python3 .github/scripts/orchestrai_trigger.py
 
       # The rest of the retry runs only for an actual retry run of this batch,
-      # and its results replace the first attempt's only when it got a build.
-      - name: Wait for the retry's build to start
-        id: retry_build
+      # and its results replace the first attempt's only when it ended.
+      - name: Wait for the retry's OrchestrAI run
+        id: retry_wait
         continue-on-error: true
         if: "!cancelled() && fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id]"
         env:
           RUN_ID: ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
           BATCH_ID: ${{ matrix.batch_id }}
-        run: python3 .github/scripts/orchestrai_trigger.py --await-build
-
-      - name: Wait for the retry's build
-        id: retry_wait
-        continue-on-error: true
-        if: "!cancelled() && steps.retry_build.outputs.build_url != ''"
-        env:
-          STARTED_BUILD_URL: ${{ steps.retry_build.outputs.build_url }}
-          BATCH_ID: ${{ matrix.batch_id }}
-          ORCHESTRAI_PIPELINE_USER: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
-          ORCHESTRAI_PIPELINE_TOKEN: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
-          # The live progress follower (orchestrai_follow.py) also reads the run,
-          # and which playbooks the batch runs, to name its sessions.
-          RUN_ID: ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
-          FOLLOW_PLAYBOOKS: ${{ steps.pick.outputs.playbooks }}
-          FOLLOW_MACHINES_PER_HW_GROUP: ${{ github.event.inputs.machines_per_hw_group || '' }}
-        run: bash .github/scripts/orchestrai_wait_build.sh
+        run: python3 .github/scripts/orchestrai_trigger.py --await-run
 
       - name: Resolve the retried playbooks
         id: retry_resolve
         continue-on-error: true
-        # Only a build seen to finish: a wait that gave up leaves the first
-        # attempt's results standing rather than reading a build still running.
+        # Only a run seen to end: a wait that gave up leaves the first
+        # attempt's results standing rather than reading a run still active.
         if: "!cancelled() && steps.retry_wait.outcome == 'success'"
         env:
-          BUILD_URL: ${{ steps.retry_wait.outputs.build_url }}
+          RUN_ID: ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
           BATCH_JSON: ${{ toJson(matrix) }}
           RETRY_PLAYBOOKS: ${{ steps.pick.outputs.playbooks }}
           RUN_URL: ${{ fromJson(steps.retry_trigger.outputs.run_urls || '{}')[matrix.batch_id] }}
           JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}
-          ORCHESTRAI_PIPELINE_USER: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
-          ORCHESTRAI_PIPELINE_TOKEN: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
           DEFER_EXIT: "1"
         run: |
           cp test-results/batch.json "$RUNNER_TEMP/attempt1.json"
@@ -628,12 +588,11 @@ jobs:
         if: "!cancelled() && steps.pick.outputs.batches_json != '' && steps.retry_resolve.outcome != 'success'"
         env:
           RETRY_PLAYBOOKS: ${{ steps.pick.outputs.playbooks }}
-          # The first step that did not succeed: preparation, submission, or the build.
+          # The first step that did not succeed: preparation, submission, or the run.
           STAGE: >-
             ${{ steps.retry_deps.outcome != 'success' && 'could not be prepared'
             || !fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] && 'was not accepted by OrchestrAI'
-            || steps.retry_build.outputs.build_url == '' && 'got no build'
-            || steps.retry_wait.outcome != 'success' && 'was not seen to finish (its run was cancelled)'
+            || steps.retry_wait.outcome != 'success' && 'was not seen to end (its run was cancelled)'
             || 'could not be resolved' }}
         run: |
           msg="Retry of $(python3 -c 'import json,os; print(", ".join(json.loads(os.environ["RETRY_PLAYBOOKS"])))') ${STAGE}; their first attempt's results stand"
@@ -649,9 +608,9 @@ jobs:
           RUN_IDS: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }} ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
         run: python3 .github/scripts/orchestrai_trigger.py --cancel
 
-      # So is a retry whose build was not seen to finish (it started no build
-      # in time, or the wait gave up): nothing reads its results. A retry means
-      # the first run had ended, so only the retry's run is cancelled.
+      # So is a retry that was not seen to end (it got no machine in time, or
+      # the wait gave up): nothing reads its results. A retry means the first run
+      # had ended, so only the retry's run is cancelled.
       - name: Cancel an unfinished retry's OrchestrAI run
         if: "!cancelled() && fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] && steps.retry_wait.outcome != 'success'"
         timeout-minutes: 5

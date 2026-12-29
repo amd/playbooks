@@ -45,7 +45,7 @@ export interface OrchestraiResult {
   locale: string;
   /** Set when the entry was not run because its English version runs the same tests. */
   coveredBy: string;
-  /** PASSED, FAILED, ERROR, NOT_RUN or INTERRUPTED */
+  /** PASSED, FAILED, ERROR, NOT_RUN, INTERRUPTED or REPORTING_ERROR (its result could not be read) */
   outcome: string;
   required: boolean;
   batchLabel: string;

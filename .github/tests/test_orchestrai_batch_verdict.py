@@ -5,8 +5,8 @@
 """
 Tests for one job per batch: the batch matrix and orchestrai_batch_verdict.py.
 
-The per-playbook verdict is replaced by a stub that passes, fails or reports
-NOT_RUN by playbook name, so these tests need no pipeline.
+The verdicts are replaced by a stub that passes, fails or reports NOT_RUN by
+playbook name; test_orchestrai_native_results.py runs the real ones.
 
 Usage:
     python3 .github/tests/test_orchestrai_batch_verdict.py
@@ -25,17 +25,15 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 
 import orchestrai_batch_verdict as bv  # noqa: E402
 from orchestrai_prepare_matrices import batch_matrix  # noqa: E402
+from orchestrai_verdict import Verdict  # noqa: E402
 
-STUB = '''import json, os, sys
-pb = os.environ["PLAYBOOK_ID"]
-rc = {"good": 0, "bad": 1, "norun": 2}[pb.split("-")[0]]
-os.makedirs("test-results", exist_ok=True)
-json.dump({"outcome": ["PASSED", "FAILED", "NOT_RUN"][rc],
-           "infrastructure_reason": "machine never came back" if rc == 2 else ""},
-          open("test-results/summary.json", "w"))
-open(os.environ["GITHUB_OUTPUT"], "a").write(f"rp_url=https://rp/{pb}\\n")
-sys.exit(rc)
-'''
+def stub(*passing):
+    """bv.judge by playbook name: good-*, bad-*, norun-*; those in passing pass."""
+    verdicts = {"good": Verdict("PASSED"), "bad": Verdict("FAILED"),
+                "norun": Verdict("NOT_RUN", "never_ran", "machine never came back"),
+                "unread": Verdict("REPORTING_ERROR", "results_unavailable", "HTTP 500")}
+    return lambda batch: ({pb: verdicts["good" if pb in passing else pb.split("-")[0]]
+                           for pb in batch["playbooks"]}, "https://portal.example")
 
 
 class BatchMatrix(unittest.TestCase):
@@ -75,15 +73,13 @@ class BatchVerdict(unittest.TestCase):
     def run_batch(self, playbooks, required):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        stub = Path(tmp.name, "verdict.py")
-        stub.write_text(STUB)
         summary = Path(tmp.name, "summary.md")
         batch = {"batch_id": "linux/halo", "platform": "linux", "arch": "halo",
                  "playbooks": playbooks, "required": required}
         cwd = os.getcwd()
         os.chdir(tmp.name)
         try:
-            with mock.patch.object(bv, "VERDICT", stub), \
+            with mock.patch.object(bv, "judge", stub()), \
                     mock.patch.dict(os.environ, {"BATCH_JSON": json.dumps(batch),
                                                  "GITHUB_STEP_SUMMARY": str(summary)}), \
                     mock.patch("sys.stdout"):
@@ -92,14 +88,14 @@ class BatchVerdict(unittest.TestCase):
             kept = sorted(p.name for p in Path("test-results").iterdir() if p.is_dir())
         finally:
             os.chdir(cwd)
-        return rc, rows, kept, summary.read_text()
+        return rc, rows, kept, summary.read_text(encoding="utf-8")
 
     def test_every_playbook_is_resolved_and_kept_apart(self):
         rc, rows, kept, summary = self.run_batch(["good-a", "bad-b", "norun-c"], ["good-a"])
         self.assertEqual([(r["playbook"], r["outcome"]) for r in rows],
                          [("good-a", "PASSED"), ("bad-b", "FAILED"), ("norun-c", "NOT_RUN")])
         self.assertEqual(kept, ["bad-b", "good-a", "norun-c"])
-        self.assertEqual(rows[0]["rp_url"], "https://rp/good-a")
+        self.assertEqual([r["rc"] for r in rows], [0, 1, 2])
         self.assertIn("machine never came back", summary)
         self.assertIn("### linux/halo (3 playbooks)", summary)
 
@@ -107,6 +103,8 @@ class BatchVerdict(unittest.TestCase):
         self.assertEqual(self.run_batch(["good-a", "bad-b"], ["good-a"])[0], 0)
         self.assertEqual(self.run_batch(["good-a", "bad-b"], ["bad-b"])[0], 1)
         self.assertEqual(self.run_batch(["norun-c"], ["norun-c"])[0], 1)
+        self.assertEqual(self.run_batch(["unread-d"], ["unread-d"])[0], 1)  # unknown is not a pass
+        self.assertEqual(self.run_batch(["good-a", "unread-d"], ["good-a"])[0], 0)
 
     def test_a_batch_with_nothing_required_still_shows_its_failures(self):
         # continue-on-error in the workflow keeps it from failing the run.
@@ -116,21 +114,24 @@ class BatchVerdict(unittest.TestCase):
     def test_only_playbooks_that_provably_never_ran_are_retried(self):
         rows = [{"playbook": p, "outcome": o, "cause": c} for p, o, c in (
             ("good-a", "PASSED", ""), ("bad-b", "FAILED", ""),
-            ("norun-c", "NOT_RUN", "never_ran"), ("nobuild-e", "NOT_RUN", "no_build"),
+            ("norun-c", "NOT_RUN", "never_ran"), ("nostart-e", "NOT_RUN", "never_started"),
             ("hang-d", "INTERRUPTED", "did_not_finish"),          # a hang or a lost machine
-            ("unread-f", "NOT_RUN", "evidence_unavailable"),      # unknown is not "never ran"
-            ("odd-g", "INTERRUPTED", "interrupted"), ("old-h", "NOT_RUN", ""))]  # no cause: older verdict
+            ("unread-f", "REPORTING_ERROR", "results_unavailable"),  # unknown is not "never ran"
+            ("odd-g", "REPORTING_ERROR", "never_ran"), ("cancelled-i", "NOT_RUN", "run_cancelled"),
+            ("nobuild-j", "NOT_RUN", "no_build"), ("old-h", "NOT_RUN", ""))]  # no cause: older verdict
         with tempfile.TemporaryDirectory() as d:
             Path(d, "batch.json").write_text(json.dumps(rows))
             out = subprocess.run([sys.executable, str(HERE.parent / "scripts/orchestrai_batch_verdict.py"),
                                   "--retryable", str(Path(d, "batch.json"))], capture_output=True, text=True)
-        self.assertEqual(out.stdout.split(), ["norun-c", "nobuild-e"])
+        self.assertEqual(out.stdout.split(), ["norun-c", "nostart-e"])
 
     def test_errors_show_as_failures_and_infrastructure_as_not_run(self):
         row = lambda o: {"outcome": o}  # noqa: E731
         self.assertEqual(bv.system_status([row("PASSED"), row("ERROR")]), "FAIL")
         self.assertEqual(bv.system_status([row("PASSED"), row("SOMETHING_NEW")]), "FAIL")
         self.assertEqual(bv.system_status([row("PASSED"), row("INTERRUPTED"), row("NOT_RUN")]), "NOT RUN")
+        self.assertEqual(bv.system_status([row("PASSED"), row("REPORTING_ERROR"), row("NOT_RUN")]), "REPORTING ERROR")
+        self.assertEqual(bv.system_status([row("FAILED"), row("REPORTING_ERROR")]), "FAIL")
 
     def test_a_batch_without_results_is_reported_not_left_out(self):
         with tempfile.TemporaryDirectory() as d:
@@ -151,22 +152,19 @@ class BatchVerdict(unittest.TestCase):
     def test_a_retry_replaces_the_first_attempt_and_the_job_judges_both(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        stub = Path(tmp.name, "verdict.py")
-        stub.write_text(STUB)
         batch = {"batch_id": "linux/halo", "label": "Halo · Linux", "platform": "linux", "arch": "halo",
                  "playbooks": ["good-a", "norun-c"], "required": ["good-a", "norun-c"]}
         cwd = os.getcwd()
         os.chdir(tmp.name)
         try:
-            with mock.patch.object(bv, "VERDICT", stub), mock.patch("sys.stdout"), \
+            with mock.patch.object(bv, "judge", stub()), mock.patch("sys.stdout"), \
                     mock.patch.dict(os.environ, {"BATCH_JSON": json.dumps(batch), "DEFER_EXIT": "1",
                                                  "GITHUB_STEP_SUMMARY": ""}):
                 self.assertEqual(bv.main(), 0)  # deferred, though norun-c did not run
             Path("first.json").write_text(Path("test-results/batch.json").read_text())
-            # The retry: norun-c now passes (the stub decides by name, so rename it).
+            # The retry: norun-c now passes.
             retry = dict(batch, playbooks=["norun-c"])
-            stub.write_text(STUB.replace('pb.split("-")[0]', '"good" if pb == "norun-c" else pb.split("-")[0]'))
-            with mock.patch.object(bv, "VERDICT", stub), mock.patch("sys.stdout"), \
+            with mock.patch.object(bv, "judge", stub("norun-c")), mock.patch("sys.stdout"), \
                     mock.patch.dict(os.environ, {"BATCH_JSON": json.dumps(retry), "RETRY_OF": "first.json",
                                                  "DEFER_EXIT": "1", "GITHUB_STEP_SUMMARY": ""}):
                 bv.main()
@@ -219,6 +217,8 @@ class BatchVerdict(unittest.TestCase):
         table = bv.by_configuration([row])
         self.assertIn("| Playbook | Halo · Linux<br>[live results](https://oai/run/7) |", table)
         self.assertIn("| `a` | ✅ [PASSED](https://gh/job/9) · [ReportPortal](https://rp/1) |", table)
+        table = bv.by_configuration([dict(row, rp_url="", test_url="https://oai/run/7?exec=1")])
+        self.assertIn("| `a` | ✅ [PASSED](https://gh/job/9) · [test](https://oai/run/7?exec=1) |", table)
 
     def test_a_retried_row_keeps_the_batch_run_in_the_header(self):
         first = {"playbook": "a", "batch_id": "linux/halo", "label": "Halo · Linux", "platform": "linux",
@@ -229,83 +229,6 @@ class BatchVerdict(unittest.TestCase):
         table = bv.by_configuration([first, second])
         self.assertIn("Halo · Linux<br>[live results](https://oai/run/batch)", table)
         self.assertIn("[retry run](https://oai/run/retry)", table)
-
-
-class FetchCache(unittest.TestCase):
-    def test_a_batch_downloads_each_url_once_and_gives_up_on_a_failure_once(self):
-        import orchestrai_verdict as v
-        calls = []
-
-        class Response:
-            def __init__(self, body):
-                self.body = body
-            def __enter__(self):
-                return self
-            def __exit__(self, *exc):
-                return False
-            def read(self):
-                return self.body
-
-        def urlopen(req, timeout):
-            calls.append(req.full_url)
-            if req.full_url.endswith("down"):
-                raise OSError("unreachable")
-            return Response(b"{}")
-
-        with tempfile.TemporaryDirectory() as cache, \
-                mock.patch.dict(os.environ, {"ORCHESTRAI_FETCH_CACHE": cache}), \
-                mock.patch.object(v.urllib.request, "urlopen", urlopen), \
-                mock.patch.object(v.time, "sleep"):
-            self.assertEqual([v.fetch("https://b/summary", "u", "t") for _ in range(3)], ["{}"] * 3)
-            self.assertEqual([v.fetch("https://b/down", "u", "t") for _ in range(20)], [None] * 20)
-        # A failure is retried (3 attempts), then kept: 20 playbooks of an
-        # unreachable build cost one round of retries, not twenty.
-        self.assertEqual(calls, ["https://b/summary"] + ["https://b/down"] * 3)
-
-    def test_without_a_cache_each_failure_is_retried(self):
-        import orchestrai_verdict as v
-        calls = []
-
-        def urlopen(req, timeout):
-            calls.append(1)
-            raise OSError("unreachable")
-
-        with mock.patch.dict(os.environ, {}), \
-                mock.patch.object(v.urllib.request, "urlopen", urlopen), \
-                mock.patch.object(v.time, "sleep"):
-            os.environ.pop("ORCHESTRAI_FETCH_CACHE", None)
-            self.assertEqual([v.fetch("https://b/down", "u", "t") for _ in range(2)], [None, None])
-        self.assertEqual(len(calls), 6)
-
-    def test_the_cache_returns_the_exact_body(self):
-        import orchestrai_verdict as v
-
-        class Response:
-            def __enter__(self):
-                return self
-            def __exit__(self, *exc):
-                return False
-            def read(self):
-                return b"a\r\nb\rc\n"
-
-        with tempfile.TemporaryDirectory() as cache, \
-                mock.patch.dict(os.environ, {"ORCHESTRAI_FETCH_CACHE": cache}), \
-                mock.patch.object(v.urllib.request, "urlopen", lambda req, timeout: Response()):
-            first, again = v.fetch("https://b/console", "u", "t"), v.fetch("https://b/console", "u", "t")
-        self.assertEqual(first, again)
-        self.assertEqual(again, "a\r\nb\rc\n")
-
-    def test_a_missing_file_is_not_retried(self):
-        import orchestrai_verdict as v
-        calls = []
-
-        def urlopen(req, timeout):
-            calls.append(1)
-            raise v.urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
-
-        with mock.patch.object(v.urllib.request, "urlopen", urlopen), mock.patch.object(v.time, "sleep"):
-            self.assertIsNone(v.fetch("https://b/none", "u", "t"))
-        self.assertEqual(len(calls), 1)
 
 
 class Workflows(unittest.TestCase):
@@ -319,19 +242,18 @@ class Workflows(unittest.TestCase):
     def test_no_wait_fails_the_batch_job_and_no_retry_runs_once_cancelled(self):
         job = self.load("test-playbooks-orchestrai.yml")["jobs"]["test-batches"]
         steps = {s.get("id"): s for s in job["steps"] if s.get("id")}
-        for sid in ("build", "wait", "retry_python", "retry_deps", "retry_trigger", "retry_build",
-                    "retry_wait", "retry_resolve"):
+        for sid in ("wait", "retry_python", "retry_deps", "retry_trigger", "retry_wait", "retry_resolve"):
             self.assertIs(steps[sid].get("continue-on-error"), True, sid)
         retry = [s for s in job["steps"] if ("pick" in str(s.get("if", "")) or "retry" in str(s.get("if", ""))
                  or s.get("id") == "pick") and "--cancel" not in s.get("run", "")]
-        self.assertGreaterEqual(len(retry), 7)
+        self.assertGreaterEqual(len(retry), 6)
         for s in retry:
             self.assertTrue(s["if"].startswith("!cancelled()"), s.get("name") or s.get("uses"))
         self.assertLessEqual(job["timeout-minutes"], 1440)  # the GITHUB_TOKEN's lifetime
         # Each later stage needs the one before it to have produced something.
         self.assertIn("steps.retry_deps.outcome == 'success'", steps["retry_trigger"]["if"])
-        self.assertIn("[matrix.batch_id]", steps["retry_build"]["if"])
-        # Only a retry build seen to finish replaces the first attempt's results.
+        self.assertIn("[matrix.batch_id]", steps["retry_wait"]["if"])
+        # Only a retry run seen to end replaces the first attempt's results.
         self.assertIn("steps.retry_wait.outcome == 'success'", steps["retry_resolve"]["if"])
 
     def test_a_retry_waits_for_the_first_run_to_end(self):
@@ -344,8 +266,22 @@ class Workflows(unittest.TestCase):
         # A start with no definite answer may have made a run: never retry it.
         self.assertIn("needs.detect-and-trigger.outputs.unconfirmed", pick["env"]["FIRST_UNCONFIRMED"])
         self.assertIn('[ "$FIRST_UNCONFIRMED" = "true" ]', pick["run"])
-        # A build the job never saw may have run them: skip, never rerun.
-        self.assertIn('[ -z "$FIRST_BUILD_URL" ] && [ -n "$run_build" ]', pick["run"])
+
+    def test_every_verdict_step_reads_its_own_run_by_id(self):
+        for name, first in (("test-playbooks-orchestrai.yml", "detect-and-trigger"),
+                            ("orchestrai-pr-command.yml", "command")):
+            jobs = self.load(name)["jobs"]
+            job = jobs["test-batches"]
+            self.assertEqual(job["permissions"]["id-token"], "write", name)
+            self.assertIn("steps.trigger.outputs.unconfirmed", jobs[first]["outputs"]["unconfirmed"], name)
+            resolve = next(s for s in job["steps"] if s.get("run", "").endswith("orchestrai_batch_verdict.py")
+                           and "RETRY_OF" not in s["run"])
+            self.assertEqual(resolve["env"]["RUN_ID"],
+                             "${{ fromJson(needs.%s.outputs.run_ids || '{}')[matrix.batch_id] }}" % first)
+            self.assertIn(f"needs.{first}.outputs.unconfirmed", resolve["env"]["START_UNCONFIRMED"])
+        retry = next(s for s in self.load("test-playbooks-orchestrai.yml")["jobs"]["test-batches"]["steps"]
+                     if s.get("id") == "retry_resolve")
+        self.assertEqual(retry["env"]["RUN_ID"], "${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}")
 
     def test_a_cancelled_job_cancels_its_first_and_retry_runs(self):
         job = self.load("test-playbooks-orchestrai.yml")["jobs"]["test-batches"]
@@ -357,8 +293,8 @@ class Workflows(unittest.TestCase):
         self.assertFalse([s.get("name") for s in before if "always()" in str(s.get("if", ""))])
         self.assertIn("needs.detect-and-trigger.outputs.run_ids", step["env"]["RUN_IDS"])
         self.assertIn("steps.retry_trigger.outputs.run_ids", step["env"]["RUN_IDS"])
-        # A retry whose build was not seen to finish (no build in time, or the
-        # wait gave up): nothing reads its results, so only its run is cancelled.
+        # A retry that was not seen to end (no machine in time, or the wait gave
+        # up): nothing reads its results, so only its run is cancelled.
         self.assertEqual(retry["if"], "!cancelled() && fromJson(steps.retry_trigger.outputs.run_ids || '{}')"
                                       "[matrix.batch_id] && steps.retry_wait.outcome != 'success'")
         self.assertNotIn("needs.detect-and-trigger", retry["env"]["RUN_IDS"])

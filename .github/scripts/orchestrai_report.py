@@ -13,14 +13,16 @@ its OrchestrAI run and ReportPortal launch.
 
 Each batch job uploads a `batch-results-*` artifact holding batch.json, the rows
 orchestrai_batch_verdict.py writes: {playbook (its key), playbook_id, locale,
-platform, arch, outcome, reason, run_url, rp_url, job_url, attempt,
+platform, arch, outcome, reason, run_url, test_url, rp_url, job_url, attempt,
 first_outcome, covered_by}. This walks the download dir, reads every batch.json
 and prints the comment body (prefixed with a stable marker so the workflow can
 upsert one sticky comment).
 
 Playbooks that never ran (outcome NOT_RUN/INTERRUPTED) are reported as
 infrastructure, in their own category — not as test failures — and the shared
-reason is stated once rather than once per playbook. A batch in EXPECTED_BATCHES
+reason is stated once rather than once per playbook. A playbook whose result could
+not be read (REPORTING_ERROR) is a category of its own: that says nothing about the
+playbook, neither that it failed nor that it did not run. A batch in EXPECTED_BATCHES
 (the batch matrix) whose job uploaded nothing is reported the same way, so a
 playbook is never silently missing from the comment.
 
@@ -39,7 +41,7 @@ from typing import NamedTuple
 
 MARKER = "<!-- orchestrai-orc-report -->"
 
-PASS, FAIL, INFRA = "pass", "fail", "infra"
+PASS, FAIL, INFRA, UNREAD = "pass", "fail", "infra", "unread"
 
 INFRA_OUTCOMES = ("NOT_RUN", "INTERRUPTED")
 
@@ -49,6 +51,7 @@ _CELL = {
     PASS: "✅ pass",
     FAIL: "❌ fail",
     INFRA: "⚠️ not run",
+    UNREAD: "❔ result not read",
 }
 
 
@@ -58,7 +61,7 @@ class Row(NamedTuple):
     platform: str
     device: str
     category: str
-    reason: str | None  # infrastructure reason, for INFRA rows
+    reason: str | None  # why there is no result, for INFRA and UNREAD rows
     run_url: str = ""
     rp_url: str = ""
     note: str = ""
@@ -69,6 +72,8 @@ def classify(d):
     outcome = (d.get("outcome") or "").strip().upper()
     if outcome in INFRA_OUTCOMES:
         return INFRA, outcome
+    if outcome == "REPORTING_ERROR":
+        return UNREAD, outcome
     if outcome == "PASSED":
         return PASS, outcome
     return FAIL, outcome
@@ -111,7 +116,7 @@ def collect(artifacts_dir, expected=None, names=None):
                 continue
             reported.add(r.get("batch_id"))
             category, _ = classify(r)
-            reason = r.get("reason") if category == INFRA else None
+            reason = r.get("reason") if category in (INFRA, UNREAD) else None
             if not isinstance(reason, str) or not reason.strip():
                 reason = None
             arch = r.get("arch") or "?"
@@ -121,7 +126,7 @@ def collect(artifacts_dir, expected=None, names=None):
                 platform=r.get("platform") or "?",
                 device=names.get(arch, arch),
                 category=category, reason=reason,
-                run_url=r.get("run_url") or "", rp_url=r.get("rp_url") or "",
+                run_url=r.get("test_url") or r.get("run_url") or "", rp_url=r.get("rp_url") or "",
                 note=_note(r)))
     for batch in expected or []:
         if batch.get("batch_id") in reported:
@@ -136,42 +141,54 @@ def collect(artifacts_dir, expected=None, names=None):
     return rows
 
 
-def _headline(n_pass, n_fail, n_infra):
+def _headline(n_pass, n_fail, n_infra, n_unread=0):
     parts = []
     if n_fail:
         parts.append(f"❌ {n_fail} failed")
     if n_infra:
         parts.append(f"⚠️ {n_infra} not run (infrastructure)")
+    if n_unread:
+        parts.append(f"❔ {n_unread} not read (reporting error)")
     if n_pass:
         parts.append(f"✅ {n_pass} passed")
     if not parts:
         return "⚠️ no results"
-    if not n_fail and not n_infra:
+    if not n_fail and not n_infra and not n_unread:
         return f"✅ all passed ({n_pass} passed)"
     return ", ".join(parts)
 
 
-def _infra_notes(rows):
-    """One line per distinct infrastructure reason — never one per playbook."""
+def _reasons(rows, category):
+    """[(reason, playbooks)] of the rows of a category: one per distinct reason,
+    never one per playbook."""
     order, counts = [], {}
     for row in rows:
-        if row.category != INFRA:
+        if row.category != category:
             continue
         key = row.reason or "reason not reported by the pipeline"
         if key not in counts:
             order.append(key)
             counts[key] = 0
         counts[key] += 1
+    return [(reason, counts[reason]) for reason in order]
 
+
+def _notes(rows):
+    """Why the playbooks without a pass or a failure have none."""
+    def count(n):
+        return f"{n} playbook" if n == 1 else f"{n} playbooks"
     lines = []
-    for reason in order:
-        n = counts[reason]
-        noun = "playbook" if n == 1 else "playbooks"
-        lines.append(f"> ⚠️ **{n} {noun} did not run** — infrastructure: {reason}")
+    for reason, n in _reasons(rows, INFRA):
+        lines.append(f"> ⚠️ **{count(n)} did not run** — infrastructure: {reason}")
     if lines:
-        lines.append("")
-        lines.append("_Not-run playbooks are an infrastructure problem with the batch, "
-                     "not test failures._")
+        lines += ["", "_Not-run playbooks are an infrastructure problem with the batch, "
+                      "not test failures._"]
+    unread = [f"> ❔ **{count(n)}: result not read** — reporting error: {reason}"
+              for reason, n in _reasons(rows, UNREAD)]
+    if unread:
+        lines += ([""] if lines else []) + unread + [
+            "", "_A result that could not be read says nothing about the playbook; its "
+                "OrchestrAI run may have it._"]
     return lines
 
 
@@ -188,8 +205,9 @@ def render(rows, run_url="", sha="", ref="", filters=""):
     n_pass = sum(1 for r in rows if r.category == PASS)
     n_fail = sum(1 for r in rows if r.category == FAIL)
     n_infra = sum(1 for r in rows if r.category == INFRA)
+    n_unread = sum(1 for r in rows if r.category == UNREAD)
 
-    lines = [MARKER, f"### OrchestrAI results — {_headline(n_pass, n_fail, n_infra)}", ""]
+    lines = [MARKER, f"### OrchestrAI results — {_headline(n_pass, n_fail, n_infra, n_unread)}", ""]
     if rows:
         # The language column only when the run tested more than English.
         localized = any(r.locale for r in rows)
@@ -200,7 +218,7 @@ def render(rows, run_url="", sha="", ref="", filters=""):
             cells = ([f"`{r.playbook}`"] + ([r.locale or "en"] if localized else [])
                      + [r.device, r.platform, result, _links(r)])
             lines.append("| " + " | ".join(cells) + " |")
-        notes = _infra_notes(rows)
+        notes = _notes(rows)
         if notes:
             lines.append("")
             lines += notes

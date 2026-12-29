@@ -23,7 +23,8 @@ more systems (device and OS, in any locale):
 
 Only test failures open issues. A playbook the machine or pipeline never let
 finish (NOT_RUN, INTERRUPTED: orchestrai_verdict.INFRA_STATUSES) is an
-infrastructure problem, and a localized playbook that ran exactly its English
+infrastructure problem, one whose result could not be read (REPORTING_ERROR) is
+not known to have failed, and a localized playbook that ran exactly its English
 version's tests (``covered_by``) is reported through the English issue.
 
 The script calls the GitHub REST API with ``urllib``; ``GITHUB_TOKEN`` must be
@@ -48,9 +49,9 @@ TITLE_PREFIX = "[CI]"
 GITHUB_API = "https://api.github.com"
 WORKFLOW_FILE = "test-playbooks-orchestrai.yml"
 
-# Outcomes that open no issue: a pass, or a playbook that never got to finish
-# (orchestrai_verdict.INFRA_STATUSES).
-NOT_A_TEST_FAILURE = frozenset({"PASSED", "NOT_RUN", "INTERRUPTED"})
+# Outcomes that open no issue: a pass, a playbook that never got to finish
+# (orchestrai_verdict.INFRA_STATUSES), or a result that could not be read.
+NOT_A_TEST_FAILURE = frozenset({"PASSED", "NOT_RUN", "INTERRUPTED", "REPORTING_ERROR"})
 
 
 def build_title(playbook_id: str) -> str:
@@ -229,7 +230,7 @@ def render_systems(rows: list[dict]) -> list[str]:
         tests = (f"{summary.get('passed', 0)} passed, {summary.get('failed', 0)} failed, "
                  f"{summary.get('skipped', 0)} skipped" if summary.get("total_tests") else "")
         links = [f"[{name}]({url})" for name, url in
-                 (("job", row.get("job_url")), ("OrchestrAI", row.get("run_url")),
+                 (("job", row.get("job_url")), ("OrchestrAI", row.get("test_url") or row.get("run_url")),
                   ("ReportPortal", row.get("rp_url"))) if url]
         required = " ✦" if row.get("required") else ""
         lines.append(f"| {system_label(row)}{required} | {result.replace('|', '/')} | "

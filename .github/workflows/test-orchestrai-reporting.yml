@@ -29,6 +29,8 @@ jobs:
         run: python3 .github/tests/test_orchestrai_report.py
       - name: Run OrchestrAI trigger tests
         run: python3 .github/tests/test_orchestrai_trigger.py
+      - name: Run native results tests
+        run: python3 .github/tests/test_orchestrai_native_results.py
       - name: Run Windows TheRock provisioning tests
         run: python3 .github/tests/test_orchestrai_windows_therock.py
       - name: Run Windows driver selection tests
