@@ -88,7 +88,6 @@ HARNESS_EXCLUDED = frozenset({
     ".github/scripts/orchestrai_report.py",        # OrchestrAI workflows
     ".github/scripts/orchestrai_trigger.py",       # OrchestrAI workflows
     ".github/scripts/orchestrai_verdict.py",       # OrchestrAI workflows
-    ".github/scripts/orchestrai_wait_build.sh",    # OrchestrAI workflows
 })
 
 def annotate(level: str, message: str) -> None:

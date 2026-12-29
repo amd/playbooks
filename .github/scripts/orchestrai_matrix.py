@@ -11,7 +11,7 @@ Turns a list of playbook IDs into:
 
   * matrix  - one entry per (playbook, language, platform, device)
   * batches - same entries grouped by (platform/device[+extra-tags]); each batch
-              becomes ONE OrchestrAI pipeline build that runs its playbooks on
+              becomes ONE OrchestrAI run that executes its playbooks on
               shared hardware, English and localized alike.
 
 Device/platform come from each playbook's playbooks/<cat>/<id>/playbook.json

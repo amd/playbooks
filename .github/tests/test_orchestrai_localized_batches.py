@@ -27,6 +27,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 
 import orchestrai_batch_verdict as bv  # noqa: E402
 import orchestrai_trigger as trigger  # noqa: E402
+from orchestrai_verdict import Verdict  # noqa: E402
 from orchestrai_keys import group_id, member_key, split_key  # noqa: E402
 from orchestrai_matrix import build, parse_languages, unknown_filters  # noqa: E402
 from orchestrai_prepare_matrices import batch_matrix  # noqa: E402
@@ -215,16 +216,12 @@ class Plan(unittest.TestCase):
         self.assertEqual(trigger.batch_playbook_ids(batch), ["cvml", "openhands-getting-started"])
 
 
-STUB = '''import json, os, sys
-pb, locale = os.environ["PLAYBOOK_ID"], os.environ.get("PLAYBOOK_LOCALE", "")
-outcome = os.environ.get("STUB_" + (locale + "_" if locale else "") + pb.replace("-", "_"), "PASSED")
-os.makedirs("test-results", exist_ok=True)
-json.dump({"outcome": outcome, "cause": "never_ran" if outcome == "NOT_RUN" else None,
-           "infrastructure_reason": "machine never came back" if outcome == "NOT_RUN" else ""},
-          open("test-results/summary.json", "w"))
-open(os.environ["GITHUB_OUTPUT"], "a").write(f"rp_url=https://rp/{locale}{pb}\\n")
-sys.exit({"PASSED": 0, "FAILED": 1}.get(outcome, 2))
-'''
+def stub(outcomes):
+    """bv.judge with these outcomes by key, PASSED for the rest."""
+    def judge(batch):
+        return {key: (Verdict("NOT_RUN", "never_ran", "machine never came back") if outcomes.get(key) == "NOT_RUN"
+                      else Verdict(outcomes.get(key, "PASSED"))) for key in batch["playbooks"]}, ""
+    return judge
 
 
 class Results(unittest.TestCase):
@@ -236,29 +233,26 @@ class Results(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        self.stub = self.dir / "verdict.py"
-        self.stub.write_text(STUB)
 
     def resolve(self, batch, outcomes, **env):
         cwd = os.getcwd()
         os.chdir(self.dir)
         try:
-            with mock.patch.object(bv, "VERDICT", self.stub), mock.patch("sys.stdout"), \
+            with mock.patch.object(bv, "judge", stub(outcomes)), mock.patch("sys.stdout"), \
                     mock.patch.dict(os.environ, {"BATCH_JSON": json.dumps(batch), "DEFER_EXIT": "1",
-                                                 "GITHUB_STEP_SUMMARY": "", **outcomes, **env}):
+                                                 "GITHUB_STEP_SUMMARY": "", **env}):
                 bv.main()
             return {r["playbook"]: r for r in json.loads(Path("test-results/batch.json").read_text())}
         finally:
             os.chdir(cwd)
 
     def test_a_covered_translation_reports_its_english_result(self):
-        rows = self.resolve(self.BATCH, {"STUB_demo": "FAILED", "STUB_zh-CN_changed": "PASSED"})
+        rows = self.resolve(self.BATCH, {"demo": "FAILED", "zh-CN/changed": "PASSED"})
         self.assertEqual({k: r["outcome"] for k, r in rows.items()},
                          {"demo": "FAILED", "zh-CN/changed": "PASSED", "zh-CN/demo": "FAILED"})
         covered = rows["zh-CN/demo"]
         self.assertEqual((covered["covered_by"], covered["locale"], covered["playbook_id"],
                           covered["required"]), ("demo", "zh-CN", "demo", True))
-        self.assertEqual(rows["zh-CN/changed"]["rp_url"], "https://rp/zh-CNchanged")
         self.assertTrue((self.dir / "test-results" / "zh-CN" / "changed").is_dir())
         self.assertFalse((self.dir / "test-results" / "zh-CN" / "demo").exists())
         self.assertEqual(bv.batch_failed(list(rows.values()), self.BATCH), ["zh-CN/demo"])
@@ -275,9 +269,9 @@ class Results(unittest.TestCase):
         self.assertEqual(out.stdout.split(), ["demo"])
 
     def test_a_retried_english_playbook_updates_its_translation(self):
-        self.resolve(self.BATCH, {"STUB_demo": "NOT_RUN"})
+        self.resolve(self.BATCH, {"demo": "NOT_RUN"})
         (self.dir / "first.json").write_text((self.dir / "test-results/batch.json").read_text())
-        rows = self.resolve(dict(self.BATCH, playbooks=["demo"]), {"STUB_demo": "PASSED"},
+        rows = self.resolve(dict(self.BATCH, playbooks=["demo"]), {"demo": "PASSED"},
                             RETRY_OF=str(self.dir / "first.json"))
         self.assertEqual((rows["demo"]["outcome"], rows["demo"]["attempt"]), ("PASSED", 2))
         self.assertEqual((rows["zh-CN/demo"]["outcome"], rows["zh-CN/demo"]["covered_by"]),
@@ -286,7 +280,7 @@ class Results(unittest.TestCase):
         self.assertEqual(len(rows), 3)
 
     def test_a_localized_retry_finds_its_first_attempt(self):
-        self.resolve(self.BATCH, {"STUB_zh-CN_changed": "NOT_RUN"})
+        self.resolve(self.BATCH, {"zh-CN/changed": "NOT_RUN"})
         (self.dir / "first.json").write_text((self.dir / "test-results/batch.json").read_text())
         rows = self.resolve(dict(self.BATCH, playbooks=["zh-CN/changed"]), {},
                             RETRY_OF=str(self.dir / "first.json"))

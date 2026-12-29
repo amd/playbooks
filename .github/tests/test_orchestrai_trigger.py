@@ -228,11 +228,11 @@ class ControlPlaneApi(unittest.TestCase):
 
     def test_a_token_blip_is_retried_within_the_call(self):
         # The call itself retries: the wait never sees the blip as a failed poll.
-        fake = FakeApi((200, {"run": {"id": "a", "status": "running", "pipeline_url": "https://j/job/p/9"}}),
+        fake = FakeApi((200, {"run": {"id": "a", "status": "passed"}}),
                        oidc=[urllib.error.URLError("dns")])
         err = io.StringIO()
         with mock.patch.object(trigger, "http_json", fake), contextlib.redirect_stderr(err):
-            self.assertEqual(trigger.await_builds(self.cp, {"x/a": "a"}, 3600), {"x/a": "https://j/job/p/9/"})
+            self.assertEqual(trigger.await_run(self.cp, "x/a", "a", 3600, 3600)["status"], "passed")
         self.assertNotIn("status unavailable", err.getvalue())
         self.assertEqual(len(fake.calls), 1)
 
@@ -287,39 +287,76 @@ class ControlPlaneApi(unittest.TestCase):
             self.start(fake)
         self.assertEqual(len(fake.calls), 1)
 
-    def test_only_a_build_url_is_handed_on_and_errors_carry_their_reason(self):
-        fake = FakeApi((200, {"run": {"id": "a", "status": "queued", "pipeline_url": "https://j/queue/item/7/"}}),
-                       (200, {"run": {"id": "b", "status": "error", "error": "no image"}}),
-                       (200, {"run": {"id": "a", "status": "running", "pipeline_url": "https://j/job/p/9"}}))
-        err = io.StringIO()
-        with mock.patch.object(trigger, "http_json", fake), contextlib.redirect_stderr(err):
-            urls = trigger.await_builds(self.cp, {"x/a": "a", "x/b": "b"}, 3600)
-        self.assertEqual(urls, {"x/a": "https://j/job/p/9/"})
-        self.assertIn("run b ended error without a build: error=no image", err.getvalue())
-
-    def test_the_wait_says_what_the_run_does_as_it_changes(self):
-        queued = {"run": {"id": "a", "status": "queued", "url": "https://portal/#/runs/a",
-                          "queued_at": "2026-11-26T22:00:00Z"}}
-        # 22 polls queued, 30 s apart: 10.5 min.
-        fake = FakeApi(*[(200, queued)] * 22,
-                       (200, {"run": {"id": "a", "status": "running", "pipeline_url": "https://j/job/p/9"}}))
-        clock = [0.0]
+    def wait(self, *answers, acquire=6 * 3600, execution=8 * 3600):
+        """(await_run's answer, its log lines, seconds waited); time is faked."""
+        clock, err = [0.0], io.StringIO()
 
         def sleep(seconds):
             clock[0] += seconds
-        err = io.StringIO()
-        with mock.patch.object(trigger, "http_json", fake), contextlib.redirect_stderr(err), \
+        self.fake = FakeApi(*answers)
+        with mock.patch.object(trigger, "http_json", self.fake), contextlib.redirect_stderr(err), \
                 mock.patch.object(trigger.time, "monotonic", lambda: clock[0]), \
                 mock.patch.object(trigger.time, "sleep", sleep):
-            trigger.await_builds(self.cp, {"x/a": "a"}, 24 * 3600)
-        lines = [line.strip() for line in err.getvalue().splitlines()]
+            run = trigger.await_run(self.cp, "x/a", "a", acquire, execution)
+        return run, [line.strip() for line in err.getvalue().splitlines()], clock[0]
+
+    @staticmethod
+    def view(status, **fields):
+        return 200, {"run": {"id": "a", "status": status, "terminal": status in trigger.TERMINAL, **fields}}
+
+    def test_a_run_ends_when_the_control_plane_says_so_without_any_build_address(self):
+        for status in sorted(trigger.TERMINAL):
+            run, lines, _ = self.wait(self.view("running"), self.view(status))
+            self.assertEqual(run["status"], status)
+            self.assertFalse([line for line in lines if "::error::" in line], lines)
+        # terminal is the CI API's own word for it, whatever the status is called.
+        run, _, _ = self.wait((200, {"run": {"id": "a", "status": "expired", "terminal": True}}))
+        self.assertEqual(run["status"], "expired")
+
+    def test_a_run_that_could_not_start_says_why(self):
+        run, lines, _ = self.wait(self.view("queued"), self.view("error", error="no image", tests_summary={"errors": 2}))
+        self.assertEqual(run["status"], "error")
+        self.assertIn("x/a: run a ended error: error=no image", lines)
+
+    def test_the_wait_says_what_the_run_does_as_it_changes(self):
+        queued = self.view("queued", url="https://portal/#/runs/a", queued_at="2026-11-26T22:00:00Z")
+        # 22 polls queued, 30 s apart: 10.5 min.
+        _, lines, _ = self.wait(*[queued] * 22, self.view("running"),
+                                self.view("running", tests_summary={"passed": 4, "failed": 1, "running": 1, "total": 24}),
+                                self.view("running", tests_summary={"passed": 4, "failed": 1, "running": 1, "total": 24}),
+                                self.view("unstable", tests_summary={"passed": 22, "failed": 1, "errors": 1, "total": 24}))
         queued_lines = [line for line in lines if "queued" in line]
         # The first poll, with the link, then again only once 10 min have passed.
         self.assertEqual(len(queued_lines), 2, lines)
         self.assertTrue(queued_lines[0].endswith("https://portal/#/runs/a"))
         self.assertNotIn("https://", queued_lines[1])
-        self.assertIn("x/a: running", lines)
-        self.assertIn("x/a: build https://j/job/p/9/", lines)
+        self.assertEqual(lines[2:], ["x/a: running", "x/a: running: 5/24 tests done (4 passed, 1 failed)",
+                                     "x/a: unstable: 24/24 tests done (22 passed, 1 failed, 1 errors)",
+                                     "x/a: run a ended unstable"])
+
+    def test_the_wait_for_machines_and_the_execution_have_their_own_limits(self):
+        run, lines, waited = self.wait(*[self.view("queued")] * 1000, acquire=3600, execution=7200)
+        self.assertIsNone(run)
+        self.assertIn("did not start in time (60 min); it may still be active", lines[-1])
+        self.assertLess(waited, 3600 + 120)
+        # The execution's time starts when it does, not with the wait for machines.
+        run, lines, waited = self.wait(*[self.view("queued")] * 100, *[self.view("running")] * 1000,
+                                       acquire=3600, execution=7200)
+        self.assertIsNone(run)
+        self.assertIn("did not end in time (120 min)", lines[-1])
+        self.assertAlmostEqual(waited, 100 * 30 + 7200, delta=120)
+
+    def test_an_outage_does_not_end_the_wait_but_repeated_refusals_do(self):
+        down = [(503, {"error": {"code": "unavailable"}})] * 60
+        run, _, _ = self.wait(self.view("running"), *down, self.view("passed"))
+        self.assertEqual(run["status"], "passed")
+        refused = (403, {"error": {"code": "insufficient_scope"}})
+        run, _, _ = self.wait(self.view("running"), refused, self.view("running"), refused, self.view("passed"))
+        self.assertEqual(run["status"], "passed")
+        run, lines, waited = self.wait(self.view("running"), *[refused] * 3)
+        self.assertIsNone(run)
+        self.assertIn("cannot be read", lines[-1])
+        self.assertLess(waited, 300)
 
 
 class RunProgress(unittest.TestCase):
@@ -368,7 +405,7 @@ class ReportingSwitch(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(sys, "argv", ["trigger", "--config", CONFIG]), \
                 mock.patch.object(trigger, "start_run", start), \
-                mock.patch.object(trigger, "await_builds", side_effect=AssertionError("Detect must not wait")), \
+                mock.patch.object(trigger, "await_run", side_effect=AssertionError("Detect must not wait")), \
                 contextlib.redirect_stderr(io.StringIO()):
             trigger.main()
         return start.call_args.args[5]
@@ -465,16 +502,8 @@ class ReportingSwitch(unittest.TestCase):
             raise ValueError("503")
         self.assertEqual(self.run_status("r1", down), "")  # unknown: the retry is skipped
 
-    def test_run_status_reports_a_build_the_job_may_not_have_seen(self):
-        self.assertEqual(self.run_status("r1", lambda *a: {"run": {
-            "status": "failed", "pipeline_url": "https://j/job/p/9"}}),
-            "status=failed\nbuild_url=https://j/job/p/9/\n")
-        # A Jenkins queue item is not a build.
-        self.assertEqual(self.run_status("r1", lambda *a: {"run": {
-            "status": "error", "pipeline_url": "https://j/queue/item/4/"}}), "status=error\n")
-
     def test_run_status_waits_for_a_run_that_is_still_closing(self):
-        # Its build has ended but the run still reads "running" for a moment.
+        # It has ended but still reads "running" for a moment.
         api = mock.Mock(side_effect=[{"run": {"status": "running"}}, {"run": {"status": "running"}},
                                      {"run": {"status": "failed"}}])
         self.assertEqual(self.run_status("r1", api, wait=900), "status=failed\n")
@@ -500,7 +529,7 @@ class MachinesPerBatch(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(sys, "argv", ["trigger", "--config", CONFIG]), \
                 mock.patch.object(trigger, "start_run", start), \
-                mock.patch.object(trigger, "await_builds", self.wait), \
+                mock.patch.object(trigger, "await_run", self.wait), \
                 contextlib.redirect_stderr(err):
             trigger.main()
         requested = {c.args[1]: c.args[2]["run_settings"]["machines_per_hw_group"]
@@ -525,40 +554,39 @@ class MachinesPerBatch(unittest.TestCase):
         _, log = self.run_main(1, {"linux/stx": BATCH})
         self.assertIn("/#/runs/r1?tab=tests&presentation=page", log)
 
-    def test_detect_and_trigger_does_not_wait_for_builds(self):
-        # Each Test job waits for its own batch (--await-build).
+    def test_detect_and_trigger_does_not_wait_for_runs(self):
+        # Each Test job waits for its own batch (--await-run).
         self.run_main(1, {"linux/stx": BATCH})
         self.wait.assert_not_called()
 
 
-class AwaitBuild(unittest.TestCase):
-    """--await-build: one Test job waits for its own batch's build."""
+class AwaitRun(unittest.TestCase):
+    """--await-run: one Test job waits for its own batch's run."""
 
     def run_it(self, run_id, found):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {**CP_ENV, "RUN_ID": run_id, "BATCH_ID": "linux/stx",
-                                          "GITHUB_OUTPUT": os.devnull}), \
-                mock.patch.object(trigger, "await_builds", return_value=found) as wait, \
-                mock.patch.object(trigger, "acquire_timeout_minutes", return_value=360), \
-                mock.patch("builtins.open", mock.mock_open()) as opened, \
+        with mock.patch.dict(os.environ, {**CP_ENV, "RUN_ID": run_id, "BATCH_ID": "linux/stx"}), \
+                mock.patch.object(trigger, "await_run", return_value=found) as wait, \
                 contextlib.redirect_stderr(out):
-            trigger.await_build_main(CONFIG)
-        written = "".join(c.args[0] for c in opened().write.call_args_list)
-        return wait, written, out.getvalue()
+            return trigger.await_run_main(CONFIG), wait, out.getvalue()
 
-    def test_writes_the_build_url_for_this_batch_only(self):
-        wait, written, _ = self.run_it("r1", {"linux/stx": "https://j/job/p/9/"})
-        self.assertEqual(wait.call_args.args[1], {"linux/stx": "r1"})
-        # As long as the Control Plane keeps the run queued, plus the margin.
-        self.assertEqual(wait.call_args.args[2], 360 * 60 + trigger.BUILD_WAIT_MARGIN)
-        self.assertEqual(written, "build_url=https://j/job/p/9/\n")
+    def test_it_succeeds_once_the_run_has_ended_whatever_its_result(self):
+        for status in ("passed", "unstable", "error"):
+            rc, wait, _ = self.run_it("r1", {"status": status})
+            self.assertEqual(rc, 0, status)
+        settings = load_config()["run_settings"]
+        # As long as the Control Plane keeps the run queued, then as long as it
+        # may execute, each plus the margin.
+        self.assertEqual(wait.call_args.args[1:], (
+            "linux/stx", "r1", settings["acquire_timeout"] * 60 + trigger.RUN_WAIT_MARGIN,
+            settings["max_duration"] * 60 + trigger.RUN_WAIT_MARGIN))
 
-    def test_no_build_leaves_the_url_unset_for_not_run(self):
-        _, written, _ = self.run_it("r1", {})
-        self.assertEqual(written, "")
+    def test_a_run_that_was_not_seen_to_end_fails_the_step(self):
+        self.assertEqual(self.run_it("r1", None)[0], 1)
 
     def test_a_batch_that_never_started_says_so(self):
-        wait, written, err = self.run_it("", {})
+        rc, wait, err = self.run_it("", {})
+        self.assertEqual(rc, 1)
         wait.assert_not_called()
         self.assertIn("failed to start", err)
 
@@ -584,25 +612,17 @@ class PerBatchWait(unittest.TestCase):
             cap = str(batches["strategy"]["max-parallel"])
             # 8 of the 16 wait runners by default: the rest stay free for pull requests.
             self.assertIn("vars.ORCHESTRAI_MAX_PARALLEL_BATCHES || '8'", cap, name)
-            # The build waits start the live follower, which reads the run too.
-            waits = [s for s in batches["steps"] if "orchestrai_wait_build.sh" in (s.get("run") or "")]
-            self.assertTrue(waits, name)
+            waits = [s for s in batches["steps"] if "--await-run" in (s.get("run") or "")]
+            self.assertEqual(len(waits), 2 if name.startswith("test-") else 1, name)  # and the retry's
             for key in ("ORCHESTRAI_V2_CI_API_URL", "ORCHESTRAI_V2_OIDC_AUDIENCE",
                         "ORCHESTRAI_V2_PORTAL_URL", "ORCHESTRAI_V2_WORKSPACE"):
                 self.assertEqual(batches["env"][key], f"${{{{ vars.{key} }}}}", name)
             for step in waits:
-                for key in ("RUN_ID", "FOLLOW_PLAYBOOKS", "STARTED_BUILD_URL", "ORCHESTRAI_PIPELINE_TOKEN"):
-                    self.assertIn(key, step["env"], f"{name}: {step['name']}")
+                self.assertEqual(set(step["env"]), {"RUN_ID", "BATCH_ID"}, f"{name}: {step['name']}")
                 self.assertEqual(batches["permissions"]["id-token"], "write", name)
         with open(os.path.join(GITHUB_DIR, "workflows", "test-playbooks-orchestrai.yml")) as f:
             cap = yaml.safe_load(f)["jobs"]["test-batches"]["strategy"]["max-parallel"]
         self.assertIn("github.event_name == 'pull_request'", cap)
-
-    def test_the_wait_script_runs_the_follower_and_stops_it(self):
-        with open(os.path.join(GITHUB_DIR, "scripts", "orchestrai_wait_build.sh")) as f:
-            script = f.read()
-        self.assertIn('orchestrai_follow.py" &', script)
-        self.assertIn("FOLLOWER=$(jobs -rp)", script)  # the trap stops it, by job
 
 
 class WorkflowWiring(unittest.TestCase):
@@ -626,21 +646,21 @@ class WorkflowWiring(unittest.TestCase):
 
     def test_every_job_that_submits_runs_installs_pyyaml_first(self):
         """Each job is a fresh environment: a job that starts runs (the trigger
-        without --await-build/--run-status reads the YAML config) must install PyYAML itself.
+        without --await-run/--run-status reads the YAML config) must install PyYAML itself.
         The batch job's retry once crashed with No module named 'yaml'."""
         for name in ("test-playbooks-orchestrai.yml", "orchestrai-pr-command.yml"):
             for job_id, job in self.load(name)["jobs"].items():
                 steps = job.get("steps") or []
                 for i, step in enumerate(steps):
                     run = step.get("run") or ""
-                    # --await-build, --run-status and --cancel only call the Control Plane.
-                    if ("orchestrai_trigger.py" in run and "--await-build" not in run
+                    # --await-run, --run-status and --cancel only call the Control Plane.
+                    if ("orchestrai_trigger.py" in run and "--await-run" not in run
                             and "--run-status" not in run and "--cancel" not in run):
                         before = " ".join(s.get("run") or "" for s in steps[:i])
                         self.assertIn("pyyaml", before.lower(), f"{name}:{job_id}: {step.get('name')}")
 
-    def test_the_trigger_fails_without_pyyaml_except_await_build(self):
-        """--await-build must keep working where PyYAML is absent."""
+    def test_the_trigger_fails_without_pyyaml_except_await_run(self):
+        """--await-run must keep working where PyYAML is absent."""
         code = ("import sys, builtins; real = builtins.__import__\n"
                 "def no_yaml(n, *a, **k):\n"
                 "    if n == 'yaml': raise ModuleNotFoundError(\"No module named 'yaml'\")\n"
@@ -657,9 +677,8 @@ class WorkflowWiring(unittest.TestCase):
                           ("orchestrai-pr-command.yml", "test-batches")):
             steps = self.load(name)["jobs"][job]["steps"]
             ids = [s.get("id") for s in steps]
-            self.assertLess(ids.index("build"), ids.index("wait"), name)
-            self.assertIn("--await-build", steps[ids.index("build")]["run"])
-            self.assertIn("steps.build.outputs.build_url", steps[ids.index("wait")]["env"]["STARTED_BUILD_URL"])
+            self.assertNotIn("build", ids, name)
+            self.assertIn("--await-run", steps[ids.index("wait")]["run"])
             self.assertEqual(self.load(name)["jobs"][job]["permissions"]["id-token"], "write", name)
 
 
@@ -709,16 +728,13 @@ class AcquireTimeoutValidation(unittest.TestCase):
         self.assertEqual(self.errors_for(acquire_timeout=360, max_duration=240), [])
 
     def test_test_jobs_outlast_the_machine_wait_and_the_build(self):
-        # One attempt: the wait for its build to start (acquire_timeout + margin),
-        # then orchestrai_wait_build.sh's poll of the build itself, plus explicit
-        # overhead for checkout, verdicts, upload and summaries.
-        # The build wait is max_duration + 30 min, read from the config.
-        with open(os.path.join(GITHUB_DIR, "scripts", "orchestrai_wait_build.sh")) as f:
-            self.assertIn("DEADLINE=$((SECONDS + (MAX_DURATION + 30) * 60))", f.read())
-        build_wait = load_config()["run_settings"]["max_duration"] + 30
-        attempt = (load_config()["run_settings"]["acquire_timeout"] + trigger.BUILD_WAIT_MARGIN / 60
-                   + build_wait)
-        overhead = 30
+        # One attempt: the wait for its machines (acquire_timeout + margin), then
+        # for the run to end (max_duration + margin), plus explicit overhead for
+        # late results, checkout, verdicts, upload and summaries.
+        import orchestrai_verdict
+        settings, margin = load_config()["run_settings"], trigger.RUN_WAIT_MARGIN / 60
+        attempt = settings["acquire_timeout"] + margin + settings["max_duration"] + margin
+        overhead = 2 * orchestrai_verdict.RESULTS_WAIT_SECONDS / 60 + 30
         workflows = {}
         for name in ("test-playbooks-orchestrai.yml", "orchestrai-pr-command.yml"):
             with open(os.path.join(GITHUB_DIR, "workflows", name)) as f:

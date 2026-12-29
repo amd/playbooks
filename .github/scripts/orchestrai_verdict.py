@@ -4,609 +4,333 @@
 # SPDX-License-Identifier: MIT
 
 """
-OrchestrAI per-playbook verdict
-===============================
+Each playbook's verdict, from OrchestrAI's own record of the run
+================================================================
 
-A batch build runs several playbooks on one machine, so the OrchestrAI pipeline build's
-overall result can't tell us whether THIS playbook passed. The pipeline writes a
-per-group rollup to its summary.json:
+A batch is one OrchestrAI run with one plan session per playbook. All of them
+execute the same catalog test, so a result says which playbook it belongs to
+only by its session's name, the CI API's `group`:
 
-    groups["playbook-<id>"] = {passed, failed, skipped, errors, status,
-                               infrastructure_reason}
-    expected_groups = ["playbook-a", ...]          # every group the batch planned
+    GET /runs/{id}         {status, terminal, tests_status, tests_summary, ...}
+    GET /runs/{id}/tests   [{execution_id, group: "playbook-<id>", outcome,
+                             attempt, retry_of, flaky, ...}]
 
-keyed by the submission group id (independent of completion order; a localized
-playbook's is playbook-<locale>-<id>, see orchestrai_keys.py). This script
-resolves THIS playbook's verdict, preferring that rollup and falling back to the
-build console's per-suite lifecycle if the rollup is absent.
+(a localized playbook's group is playbook-<locale>-<id>, orchestrai_keys.py).
+read_evidence() reads both once per poll for the whole batch, and waits a
+bounded time for results that are published a little after the run ends;
+resolve() then judges one playbook from them. orchestrai_batch_verdict.py calls
+them; nothing here runs on its own.
 
-Infrastructure vs test failure
-------------------------------
-A group can be NOT_RUN (planned but never scheduled) or INTERRUPTED (started but
-produced nothing) — e.g. the machine never came back from a reboot. That is an
-infrastructure problem for the whole batch, NOT a failure of this playbook, so
-the verdict is reported separately and `failed` is never fabricated to 1.
+The verdicts
+------------
+PASSED           its test executed and passed
+FAILED           its test executed and failed (or could not reach a verdict)
+NOT_RUN          its test certainly never executed: OrchestrAI recorded it as
+                 not run, or the run ended before any test started
+INTERRUPTED      its test started and did not finish
+REPORTING_ERROR  we do not know: the results could not be read, or hold none
+                 that names this playbook
 
-Backward compatibility: a summary.json without `expected_groups`/`NOT_RUN`
-(old pipeline) is treated exactly as before — a missing group falls back to the
-console and then to a hard failure.
+REPORTING_ERROR is never a guess at one of the others. An empty answer, a
+missing group, a timeout, a 403 or a 5xx says something about the reporting,
+not about the playbook, so it fails the gate and never starts hardware again.
 
-An artifact is ALWAYS written
------------------------------
-`upload-artifact` runs with `if-no-files-found: ignore`, so a crash here makes
-the playbook disappear from the aggregated report entirely and the sticky
-comment silently undercounts. Every exit path — including an unexpected
-exception and a malformed summary.json — writes test-results/summary.json first.
-
-Usage:
-    orchestrai_verdict.py     (all inputs via env)
-
-Env:
-    BUILD_URL, ORCHESTRAI_PIPELINE_USER, ORCHESTRAI_PIPELINE_TOKEN, PLAYBOOK_ID, PLATFORM
-    PLAYBOOK_LOCALE   optional; the localized playbook's locale ("" = English)
-
-Outputs:
-    test-results/summary.json   (per-playbook counts + outcome, for artifact upload)
-    rp_url=<reportportal launch url>  -> $GITHUB_OUTPUT
-    exit 0 PASSED, 1 FAILED (a real test failure), 2 NOT_RUN/INTERRUPTED
-    (infrastructure — the playbook never produced results)
+Only RETRY_CAUSES may be run again automatically: the causes that prove the
+playbook never executed.
 """
 
-import base64
-import hashlib
-import json
-import os
-import re
-import sys
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
+from typing import NamedTuple
 
-from orchestrai_keys import group_id, member_key
+import orchestrai_trigger as trigger
 
-COUNT_KEYS = ("passed", "failed", "skipped", "errors")
+PASSED, FAILED = "PASSED", "FAILED"
+NOT_RUN, INTERRUPTED = "NOT_RUN", "INTERRUPTED"
+REPORTING_ERROR = "REPORTING_ERROR"
 
-# Statuses that mean "this playbook never produced results" rather than
-# "this playbook failed its tests".
-INFRA_STATUSES = ("NOT_RUN", "INTERRUPTED")
+# "This playbook produced no result" rather than "this playbook failed".
+INFRA_STATUSES = (NOT_RUN, INTERRUPTED)
 
-EXIT_PASSED = 0
-EXIT_FAILED = 1
-EXIT_INFRA = 2
+# Why a playbook has no PASSED or FAILED, as `cause` in batch.json.
+CAUSE_NEVER_STARTED = "never_started"      # no run, or it ended before any test started
+CAUSE_NEVER_RAN = "never_ran"              # OrchestrAI recorded its test as not run
+CAUSE_RUN_CANCELLED = "run_cancelled"      # not run because someone cancelled the run
+CAUSE_SKIPPED = "skipped"                  # the plan or the test skipped it
+CAUSE_PARTLY_RAN = "partly_ran"            # some of its tests ran, others never did
+CAUSE_DID_NOT_FINISH = "did_not_finish"    # cut off: a hang, a time limit or a lost machine
+CAUSE_UNAVAILABLE = "results_unavailable"  # the CI API did not give the results
+CAUSE_NO_GROUP = "no_group"                # results that do not say whose they are
+CAUSE_NO_RESULT = "no_result"              # readable results, none for this playbook
+CAUSE_INCOMPLETE = "results_incomplete"    # the run counts failures its results do not show
+CAUSE_NOT_ENDED = "run_not_ended"          # the run may still be executing
+CAUSE_UNCONFIRMED = "start_unconfirmed"    # the start got no answer: a run may exist
+CAUSE_VERDICT_ERROR = "verdict_error"      # this code failed
+RETRY_CAUSES = (CAUSE_NEVER_STARTED, CAUSE_NEVER_RAN)
 
-FETCH_TIMEOUT = 60
-FETCH_RETRY_SECONDS = 5
+# The outcomes of a test, as OrchestrAI records them.
+PASS_OUTCOMES = {"passed"}
+FAIL_OUTCOMES = {"failed", "failure", "error", "errored", "timed_out", "timeout"}
+UNFINISHED_OUTCOMES = {"did_not_finish", "running"}
+UNRUN_OUTCOMES = {"not_run", "cancelled", "canceled", "aborted"}
+SKIP_OUTCOMES = {"skipped"}
+# These do not change any more once the run has ended.
+FINAL_OUTCOMES = PASS_OUTCOMES | FAIL_OUTCOMES | {"did_not_finish"} | UNRUN_OUTCOMES | SKIP_OUTCOMES
 
-# Reasons reported when there is nothing to judge this playbook by. These are
-# infrastructure conditions, never test failures.
-REASON_NO_BUILD = "no OrchestrAI build was produced for this batch"
-REASON_NO_SUMMARY = "could not retrieve the build summary"
-REASON_BAD_SUMMARY = "the build summary was malformed (groups is not an object)"
-
-# Why a NOT_RUN/INTERRUPTED playbook did not pass, as a structured `cause` in
-# summary.json. Only RETRY_CAUSES may be rerun automatically: the playbook
-# provably never executed. Everything else -- results we could not read, a
-# test cut off mid-run (a hang looks the same as a lost machine), a summary
-# that claims nothing ran -- is reported, never retried.
-CAUSE_NO_BUILD = "no_build"              # the batch produced no pipeline build
-CAUSE_NEVER_RAN = "never_ran"            # planned, but no test of it executed
-CAUSE_EVIDENCE_UNAVAILABLE = "evidence_unavailable"  # summary and console unreadable
-CAUSE_MALFORMED_SUMMARY = "malformed_summary"
-CAUSE_NOT_IN_PLAN = "not_in_plan"        # the batch plan does not list it
-CAUSE_DID_NOT_FINISH = "did_not_finish"  # started, cut off: a hang or a lost machine
-CAUSE_NO_TESTS_RECORDED = "no_tests_recorded"
-CAUSE_INTERRUPTED = "interrupted"        # the pipeline said INTERRUPTED, no detail
-CAUSE_PARTLY_RAN = "partly_ran"          # some tests ran, others never did
-CAUSE_VERDICT_ERROR = "verdict_error"
-RETRY_CAUSES = (CAUSE_NO_BUILD, CAUSE_NEVER_RAN)
-FETCH_ATTEMPTS = 3
-
-
-def fetch(url, user, token):
-    """GET `url` with basic auth.
-
-    Returns the body (possibly "") on a successful response, and None on a
-    transport failure — 401, DNS/connection error, an aborted build with no
-    artifact. The caller must be able to tell "the pipeline said nothing" from
-    "we could not reach the pipeline": the first is a real (if empty) answer,
-    the second is infrastructure and must never be turned into a test failure.
-
-    SECURITY: the credentials are deliberately NOT handed to a `curl -u
-    user:token` subprocess. argv is world-readable via /proc/<pid>/cmdline and
-    `ps` for the lifetime of the process, so on a shared/persistent self-hosted
-    runner any other local process could read the pipeline token. Doing the HTTP
-    in-process (stdlib only — this job has no pip install step) keeps the secret
-    in this process's memory only.
-
-    With ORCHESTRAI_FETCH_CACHE=<dir> (orchestrai_batch_verdict.py, which runs
-    this once per playbook of a finished build) each answer is kept there and
-    reused, so a batch downloads its summary and console once. A failure is
-    kept too, once its retries are spent: an unreachable pipeline then costs
-    the batch one round of retries per URL, not one per playbook. The cache
-    lives for one resolution pass, so a retry's pass asks again.
-    """
-    cache_dir = os.environ.get("ORCHESTRAI_FETCH_CACHE")
-    cached = os.path.join(cache_dir, hashlib.sha256(url.encode()).hexdigest()) if cache_dir else ""
-    if cached and os.path.exists(cached):
-        with open(cached, "rb") as f:  # bytes: the exact body, line endings included
-            return f.read().decode("utf-8", "replace")
-    if cached and os.path.exists(cached + ".failed"):
-        return None
-    req = urllib.request.Request(url)
-    req.add_header("Authorization",
-                   "Basic " + base64.b64encode(f"{user}:{token}".encode()).decode())
-    # A transient error (network, 5xx) is retried: an unread result must not be
-    # mistaken for one that does not exist. 404 means it does not.
-    raw = None
-    for attempt in range(FETCH_ATTEMPTS):
-        try:
-            with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
-                raw = r.read()
-            break
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                break
-        except Exception:
-            pass
-        if attempt < FETCH_ATTEMPTS - 1:
-            time.sleep(FETCH_RETRY_SECONDS * (attempt + 1))
-    if raw is None:
-        if cached:
-            open(cached + ".failed", "wb").close()
-        return None
-    if cached:
-        with open(cached, "wb") as f:
-            f.write(raw)
-    return raw.decode("utf-8", "replace")
+# Results are published in the run's last steps, so they are normally there when
+# it ends; wait this long for the ones that are not. The Test jobs' time limits
+# leave room for it after each attempt.
+RESULTS_WAIT_SECONDS = 10 * 60
+RESULTS_POLL_SECONDS = 30
+# How long one read retries a transient failure before the next poll.
+READ_RETRY_SECONDS = 60
 
 
-def normalise_groups(summary):
-    """(groups_dict, malformed) for `summary["groups"]`.
-
-    The pipeline is supposed to emit an object here; anything else (a list, a
-    string, a number) is a malformed document. Coercing to {} in ONE place
-    keeps every later `.get()` safe — the previous code did
-    `(summary.get("groups") or {}).get(...)`, which still raises AttributeError
-    on a truthy non-dict and left no artifact behind.
-    """
-    raw = summary.get("groups")
-    if isinstance(raw, dict):
-        return raw, False
-    return {}, raw is not None
+class Evidence(NamedTuple):
+    """What OrchestrAI says about a batch's run."""
+    run_id: str = ""
+    unconfirmed: bool = False  # the start got no definite answer
+    run: dict = None           # the run view, None when it could not be read
+    tests: list = None         # its test results, None when they could not be read
+    problem: str = ""          # why the last read failed, "" when it did not
+    groups: tuple = ()         # the plan groups the batch expects
 
 
-def group_counts(grp):
-    """The four count keys of a group rollup, coerced to ints."""
-    out = {}
-    for k in COUNT_KEYS:
-        try:
-            out[k] = int(grp.get(k) or 0)
-        except (TypeError, ValueError):
-            out[k] = 0
-    return out
+class Verdict(NamedTuple):
+    outcome: str
+    cause: str = ""
+    reason: str = ""
+    tests: tuple = ()  # the playbook's results that count
 
 
-def not_run_count(grp):
-    """Tests the pipeline recorded as never run (cancelled included)."""
-    try:
-        return int(grp.get("not_run") or 0)
-    except (TypeError, ValueError):
-        return 0
+def _outcome(test):
+    return str(test.get("outcome") or "").strip().lower()
 
 
-def did_not_finish_count(grp):
-    """Tests the pipeline started but stopped before they finished."""
-    try:
-        return int(grp.get("did_not_finish") or 0)
-    except (TypeError, ValueError):
-        return 0
+def _group(test):
+    """The plan group a result belongs to, "" when it names none. A launcher's
+    own name for the session may add its counter or retry round ("playbook-foo
+    #22 retry 1"); a plan group has no spaces."""
+    return str(test.get("group") or "").strip().split(" ", 1)[0]
 
 
-def status_from_group(grp):
-    """Verdict from a group rollup, or None if it carries none.
+def counted(tests):
+    """tests, each execution once and without the attempts a retry replaced.
 
-    NOT_RUN/INTERRUPTED are passed through so the caller can report them as
-    infrastructure rather than as a test failure. A group claiming PASSED while
-    having run nothing is never believed (that is the bug this guards): with
-    zero counts it can only be INTERRUPTED.
-    """
-    status = (grp.get("status") or "").strip().upper() or None
-    counts = group_counts(grp)
-    ran_something = sum(counts.values()) > 0
-    # A cancelled or never-run test is reported as skipped AND not_run, and an
-    # older pipeline rolled that up as PASSED ({"passed":0,"skipped":1,
-    # "not_run":1,"status":"PASSED"}: 56 false greens on 2026-10-21). Only a
-    # group with a passed test and none left unrun is a pass.
-    unrun = counts["passed"] == 0 or not_run_count(grp) > 0
-
-    if status in INFRA_STATUSES:
-        return status
-    # A test cut off by the batch time limit is counted as an error and the
-    # group labelled FAILED ({"errors":1,"did_not_finish":1,"status":"FAILED"},
-    # Jenkins #2148). Nothing failed, so it is INTERRUPTED. A real failure in
-    # the same group still wins.
-    if did_not_finish_count(grp) and not counts["passed"] and not counts["failed"]:
-        return "INTERRUPTED"
-    if status == "PASSED" and not ran_something:
-        return "INTERRUPTED"
-    if status == "PASSED" and unrun:
-        return "NOT_RUN"
-    if status:
-        return status
-    if not ran_something:
-        return None  # ambiguous: group exists but ran nothing — don't call it PASS
-    if counts["failed"] or counts["errors"]:
-        return "FAILED"
-    return "NOT_RUN" if unrun else "PASSED"
+    OrchestrAI lists one row per test, the attempt that counts. Should a row
+    come twice, the newest stands; should an earlier attempt be listed too, the
+    retry that names it (retry_of) stands for both."""
+    by_execution, unnamed = {}, []
+    for test in tests:
+        execution = test.get("execution_id")
+        if not execution:
+            unnamed.append(test)
+            continue
+        known = by_execution.get(execution)
+        if known is None or str(test.get("recorded_at") or "") >= str(known.get("recorded_at") or ""):
+            by_execution[execution] = test
+    replaced = {test.get("retry_of") for test in by_execution.values()} - {None, ""}
+    return [test for execution, test in by_execution.items() if execution not in replaced] + unnamed
 
 
-def suite_start(console, group_key):
-    """The console's 'Started suite' line for this playbook's group, or None."""
-    esc = re.escape(group_key)
-    return re.search(rf'Started suite "{esc} #\d+".*?id=([0-9a-fA-F-]+)',
-                     console or "")  # fetch() returns None when the console is unreachable
-
-
-def status_from_console(console, group_key):
-    """Fallback: the console exposes the per-playbook suite lifecycle even when
-    summary.json has no group for it:
-        Started suite "playbook-<id> #<n>" ... id=<sid>
-        Finished item <sid> -> PASSED|FAILED
-    """
-    m = suite_start(console, group_key)
-    if not m:
-        return None
-    sid = m.group(1)
-    # The separator between the item id and the status is an arrow that renders
-    # differently across console encodings (Unicode "→", ASCII "->", or mojibake
-    # if the log was decoded wrong). Match any run of non-alphanumeric characters
-    # rather than a specific arrow so the status is captured regardless.
-    fin = re.findall(rf'Finished item {re.escape(sid)}[^A-Za-z0-9]+([A-Z]+)', console)
-    return fin[-1] if fin else None
-
-
-def has_infra_schema(summary):
-    """True when the pipeline speaks the infrastructure-aware schema.
-
-    Old pipelines emit neither `expected_groups` nor a batch INTERRUPTED status
-    nor a batch `infrastructure_reason`; for those we must degrade to the
-    previous behaviour (missing group -> console -> hard failure).
-    """
-    if isinstance(summary.get("expected_groups"), list):
-        return True
-    if (summary.get("status") or "").strip().upper() in ("INTERRUPTED", "NOT_RUN"):
-        return True
-    if batch_ran_nothing(summary):
-        return True
-    return summary.get("infrastructure_reason") is not None
-
-
-def batch_ran_nothing(summary):
-    """The batch recorded no test at all: provisioning or setup failed first.
-
-    The pipeline writes {"results": {all 0}, "groups": {}, "status": "not_run"}
-    for that (Jenkins #1260, #1282); a missing group then means the playbook
-    never ran, not that it ran and failed to report.
-    """
-    results = summary.get("results")
-    if not isinstance(results, dict) or not results:
+def _settled(evidence):
+    """Nothing more can come: the run has ended, every group has only final
+    results, and there are as many results as the run counts tests."""
+    if not evidence.run or evidence.tests is None or not trigger.has_ended(evidence.run):
         return False
-    try:
-        return sum(int(results.get(k) or 0) for k in COUNT_KEYS) == 0
-    except (TypeError, ValueError):
+    tests = counted(evidence.tests)
+    if len(tests) < trigger.tests_total(evidence.run)[0]:
         return False
+    for group in evidence.groups:
+        own = [_outcome(test) for test in tests if _group(test) == group]
+        if not own or not FINAL_OUTCOMES.issuperset(own):
+            return False
+    return True
 
 
-def infra_cause(status, summary, grp, group_key):
-    """The structured cause of a NOT_RUN/INTERRUPTED verdict (see RETRY_CAUSES)."""
-    if isinstance(grp, dict):
-        if did_not_finish_count(grp):
-            return CAUSE_DID_NOT_FINISH
-        if status == "INTERRUPTED":
-            return CAUSE_NO_TESTS_RECORDED if not sum(group_counts(grp).values()) else CAUSE_INTERRUPTED
-        # An unrun test is also counted as skipped; any other count executed.
-        c = group_counts(grp)
-        if c["passed"] + c["failed"] + c["errors"] + max(0, c["skipped"] - not_run_count(grp)):
-            return CAUSE_PARTLY_RAN
-        return CAUSE_NEVER_RAN
-    summary = summary if isinstance(summary, dict) else {}
-    expected = summary.get("expected_groups")
-    if isinstance(expected, list) and expected and group_key not in expected:
-        return CAUSE_NOT_IN_PLAN
-    # No rollup for this playbook: it never ran only when the plan lists it or
-    # the batch says nothing ran. A batch that merely says INTERRUPTED may
-    # have cut this playbook off mid-run.
-    planned = isinstance(expected, list) and group_key in expected
-    batch_not_run = ((summary.get("status") or "").strip().upper() == "NOT_RUN"
-                     or batch_ran_nothing(summary))
-    if status == "NOT_RUN" and (planned or batch_not_run):
-        return CAUSE_NEVER_RAN
-    return CAUSE_INTERRUPTED
+def _names_no_sessions(tests):
+    """A Control Plane from before `group`: it will not add it while we wait."""
+    return bool(tests) and not any("group" in test for test in tests)
 
 
-def infrastructure_reason(summary, grp, group_key):
-    """The reason to report for a NOT_RUN/INTERRUPTED group.
+def read_evidence(cp, run_id, groups, unconfirmed=False, wait_seconds=RESULTS_WAIT_SECONDS):
+    """The run and its results, for the plan groups a batch expects.
 
-    Per-group reason wins over the batch-level one; if the pipeline supplied
-    neither, describe the shortfall from expected_groups vs groups.
-    """
-    for src in (grp, summary):
-        if isinstance(src, dict):
-            reason = src.get("infrastructure_reason")
-            if isinstance(reason, str) and reason.strip():
-                return reason.strip()
-
-    if isinstance(grp, dict):
-        counts = group_counts(grp)
-        if did_not_finish_count(grp):
-            return ("its test started but did not finish: the batch reached its time "
-                    "limit or the machine stopped responding")
-        if counts["passed"] == 0 and (counts["skipped"] or not_run_count(grp)):
-            return (f"its test was cancelled, skipped or never ran (passed 0, skipped "
-                    f"{counts['skipped']}, not_run {not_run_count(grp)})")
-        if not_run_count(grp):
-            return f"{not_run_count(grp)} of its tests were cancelled or never ran"
-
-    expected = summary.get("expected_groups")
-    groups, _ = normalise_groups(summary)
-    if isinstance(expected, list) and expected:
-        missing = [g for g in expected if g not in groups]
-        if group_key not in expected:
-            return (f"{group_key} is not in the batch plan "
-                    f"({len(expected)} playbooks were planned)")
-        if missing:
-            return (f"batch did not complete; {len(missing)} of {len(expected)} "
-                    f"playbooks never ran")
-    if (summary.get("status") or "").strip().upper() == "NOT_RUN" or batch_ran_nothing(summary):
-        return ("the batch ran no tests: provisioning or setup failed before any playbook "
-                "started (see the pipeline build)")
-    return "batch did not complete; this playbook produced no results"
+    One read of each per poll, whatever the number of playbooks. Polls until
+    the results are complete, for at most wait_seconds, and only when the run
+    has ended: a run that has not (the wait before this gave up) is read once.
+    What a poll could read is kept when a later one fails."""
+    evidence = Evidence(run_id=run_id or "", unconfirmed=unconfirmed, groups=tuple(groups))
+    if not run_id:
+        return evidence
+    deadline, refusals = time.monotonic() + wait_seconds, 0
+    while True:
+        try:
+            run = trigger.get_run(cp, run_id, retry_seconds=READ_RETRY_SECONDS)
+            evidence = evidence._replace(run=run or evidence.run)
+            answer = trigger.api(cp, "GET", f"/runs/{urllib.parse.quote(run_id, safe='')}/tests",
+                                 retry_seconds=READ_RETRY_SECONDS)
+            tests = answer.get("tests")
+            if not isinstance(tests, list):
+                raise ValueError("the CI API's test list has no tests")
+            evidence = evidence._replace(tests=[t for t in tests if isinstance(t, dict)], problem="")
+            refusals = 0
+        except ValueError as exc:
+            refusals = refusals + 1 if isinstance(exc, trigger.Refused) else 0
+            evidence = evidence._replace(problem=str(exc)[:300])
+            print(f"::warning::run {run_id}: results not readable: {exc}", flush=True)
+        if _settled(evidence) or time.monotonic() >= deadline or refusals >= trigger.MAX_REFUSALS:
+            return evidence
+        if evidence.run and not trigger.has_ended(evidence.run) and evidence.tests is not None:
+            return evidence
+        if not evidence.problem and _names_no_sessions(evidence.tests):
+            return evidence
+        time.sleep(RESULTS_POLL_SECONDS)
 
 
-def build_results(playbook, outcome, grp, reason):
-    """The single `results` row for the artifact.
+def nothing_executed(evidence):
+    """The run is over and certainly executed no test.
 
-    Never empty: an artifact with `results: []` hides what actually happened,
-    which is exactly how 13 never-executed playbooks looked like 13 failures.
-
-    The row is a SUPERSET of the row schema the website dashboard already reads
-    (`{test_id, success, skipped, duration, error_message}` —
-    website/src/lib/github-test-results.ts, produced by run_playbook_tests.py),
-    plus an additive `status`. Inventing a second shape for the same filename
-    would break every existing consumer of this artifact.
-    """
-    if outcome in INFRA_STATUSES:
-        message = reason or "the playbook produced no results"
-    elif isinstance(grp, dict):
-        c = group_counts(grp)
-        message = (f"{c['passed']} passed, {c['failed']} failed, "
-                   f"{c['skipped']} skipped, {c['errors']} errors")
-    elif outcome == "PASSED":
-        message = "playbook suite passed (per-test detail not reported by the pipeline)"
-    else:
-        message = "playbook suite did not pass (per-test detail not reported by the pipeline)"
-
-    return [{
-        "test_id": playbook,
-        "success": outcome == "PASSED",
-        # NOT_RUN/INTERRUPTED is closer to "skipped" than to "failed" for a
-        # consumer that only knows success/skipped — it must not be counted red.
-        "skipped": outcome in INFRA_STATUSES,
-        "duration": 0,
-        "error_message": "" if outcome == "PASSED" else message,
-        "status": outcome,
-    }]
+    An empty result list alone never says so. The run itself must have failed
+    (a run that passed, or is unstable, did execute something), and its own
+    count of tests, which it keeps while they run, must hold none that ran."""
+    run = evidence.run or {}
+    if evidence.tests is None or evidence.tests or not trigger.has_ended(run):
+        return False
+    if run.get("status") not in ("failed", "error", "cancelled"):
+        return False
+    if str(run.get("tests_status") or "unknown").lower() not in ("unknown", "not_run", "cancelled", "incomplete"):
+        return False
+    total, ended = trigger.tests_total(run)
+    return total == ended.get("not_run", 0)
 
 
-def make_summary(playbook, platform, outcome, grp=None, reason=None,
-                 summary=None, cause=None):
-    """The per-playbook test-results/summary.json document."""
-    summary = summary if isinstance(summary, dict) else {}
+def _judge(tests, run):
+    """The verdict of a playbook's own results. A replicated playbook passes
+    only when every copy did."""
+    outcomes = [_outcome(test) for test in tests]
+    seen = set(outcomes)
+    count = lambda kinds: sum(o in kinds for o in outcomes)  # noqa: E731
+    over = trigger.has_ended(run or {})
+    if seen & FAIL_OUTCOMES:
+        return Verdict(FAILED)
+    if not over and not seen <= PASS_OUTCOMES:
+        return Verdict(REPORTING_ERROR, CAUSE_NOT_ENDED,
+                       f"its test is {', '.join(sorted(seen))} and the run was not seen to end")
+    if seen & UNFINISHED_OUTCOMES:
+        return Verdict(INTERRUPTED, CAUSE_DID_NOT_FINISH,
+                       "its test started but did not finish: the batch reached its time limit "
+                       "or the machine stopped responding")
+    unknown = seen - FINAL_OUTCOMES
+    if unknown:
+        return Verdict(REPORTING_ERROR, CAUSE_NO_RESULT,
+                       f"its test has no final result ({', '.join(sorted(o or 'none' for o in unknown))})")
+    unrun = count(UNRUN_OUTCOMES)
+    if unrun and unrun < len(outcomes):
+        return Verdict(NOT_RUN, CAUSE_PARTLY_RAN, f"{unrun} of its {len(outcomes)} tests never ran")
+    if unrun:
+        if (run or {}).get("status") == "cancelled":
+            return Verdict(NOT_RUN, CAUSE_RUN_CANCELLED, "the run was cancelled before its test started")
+        return Verdict(NOT_RUN, CAUSE_NEVER_RAN, "the run ended before its test started")
+    if not count(PASS_OUTCOMES):  # skipped only: never a pass
+        return Verdict(NOT_RUN, CAUSE_SKIPPED, "its test was skipped")
+    return Verdict(PASSED)
 
-    if isinstance(grp, dict):
-        c = group_counts(grp)
-        # Errors are test outcomes too; fold them into `failed` so consumers
-        # that only look at `failed` cannot miss them. A test that did not
-        # finish is also counted as an error; it never failed, so leave it out.
-        errors = max(0, c["errors"] - did_not_finish_count(grp))
-        passed, failed, skipped = c["passed"], c["failed"] + errors, c["skipped"]
-    elif outcome in INFRA_STATUSES:
-        passed = failed = skipped = 0
-    else:
-        # Console fallback: no counts available, keep the historical 1-test shape.
-        passed, failed, skipped = (1, 0, 0) if outcome == "PASSED" else (0, 1, 0)
 
-    total = passed + failed + skipped
-    if outcome == "PASSED" and total == 0:
-        # Contract: never emit PASSED with nothing behind it.
-        outcome, reason = "INTERRUPTED", reason or "no tests were recorded for this playbook"
-        cause = CAUSE_NO_TESTS_RECORDED
+def resolve(group, evidence):
+    """One playbook's verdict, by its plan group."""
+    if not evidence.run_id:
+        if evidence.unconfirmed:
+            return Verdict(REPORTING_ERROR, CAUSE_UNCONFIRMED,
+                           "the start of this batch's run got no definite answer; it may have run")
+        return Verdict(NOT_RUN, CAUSE_NEVER_STARTED, "OrchestrAI did not accept this batch's run")
+    run, tests = evidence.run, counted(evidence.tests or [])
+    own = tuple(test for test in tests if _group(test) == group)
+    if own:
+        verdict = _judge(own, run)
+        if verdict.outcome == PASSED and _hidden_failures(evidence, tests):
+            verdict = Verdict(REPORTING_ERROR, CAUSE_INCOMPLETE,
+                              "the run counts more failed tests than its results show, so this pass "
+                              "may be only a part of the playbook's result")
+        return verdict._replace(tests=own)
+    # After a failed read, what an earlier one did not show may exist by now.
+    if not run or evidence.tests is None or evidence.problem:
+        return Verdict(REPORTING_ERROR, CAUSE_UNAVAILABLE,
+                       f"OrchestrAI's results could not be read: {evidence.problem or 'no answer'}")
+    status = run.get("status") or "unknown"
+    if not trigger.has_ended(run):
+        return Verdict(REPORTING_ERROR, CAUSE_NOT_ENDED,
+                       f"the run was not seen to end (it is {status}) and has no result for this playbook")
+    if nothing_executed(evidence):
+        if status == "cancelled":
+            return Verdict(NOT_RUN, CAUSE_RUN_CANCELLED, "the run was cancelled before any test started")
+        why = trigger.failure_reason(run)
+        return Verdict(NOT_RUN, CAUSE_NEVER_STARTED,
+                       f"the run ended ({status}) before any test started: it got no machine, or "
+                       f"preparing it failed" + (f" ({why})" if why else ""))
+    unnamed = sum(not _group(test) for test in tests)
+    if unnamed:
+        return Verdict(REPORTING_ERROR, CAUSE_NO_GROUP,
+                       f"{unnamed} of the run's {len(tests)} results do not say which playbook they are "
+                       f"for (no group)")
+    return Verdict(REPORTING_ERROR, CAUSE_NO_RESULT,
+                   f"the run ended ({status}) with {len(tests)} results, none for this playbook")
 
+
+def _hidden_failures(evidence, tests):
+    """Every playbook has a result, and still the run counts more failed tests
+    than the results show: a replicated playbook's failed copy is missing. (With
+    a playbook missing, the failure is taken for its own: the others' stand.)"""
+    if not set(evidence.groups) <= {_group(test) for test in tests}:
+        return False
+    ended = trigger.tests_total(evidence.run or {})[1]
+    shown = sum(_outcome(test) in FAIL_OUTCOMES for test in tests)
+    return ended.get("failed", 0) + ended.get("errors", 0) > shown
+
+
+def make_summary(playbook, platform, verdict):
+    """The playbook's test-results/<key>/summary.json.
+
+    `results` has the row schema the website dashboard reads
+    ({test_id, success, skipped, duration, error_message}, as
+    run_playbook_tests.py writes it) plus `status`. It never holds a test's own
+    output: artifacts of a public repository are public."""
+    outcomes = [_outcome(test) for test in verdict.tests]
+    passed = sum(o in PASS_OUTCOMES for o in outcomes)
+    failed = sum(o in FAIL_OUTCOMES for o in outcomes)
+    skipped = sum(o in SKIP_OUTCOMES | UNRUN_OUTCOMES for o in outcomes)
+    known = verdict.outcome in (PASSED, FAILED)
+    message = f"{passed} passed, {failed} failed, {skipped} skipped" if known else verdict.reason
     return {
         "playbook_id": playbook,
         "platform": platform,
-        "total_tests": total,
+        "total_tests": passed + failed + skipped,
         "passed": passed,
         "failed": failed,
         "skipped": skipped,
-        "outcome": outcome,
-        "infrastructure_reason": reason if outcome in INFRA_STATUSES else None,
-        "cause": (cause or CAUSE_INTERRUPTED) if outcome in INFRA_STATUSES else None,
-        "reportportal_url": (summary.get("rp_launch_url") or None),
-        "results": build_results(playbook, outcome, grp, reason),
+        "outcome": verdict.outcome,
+        "infrastructure_reason": None if known else verdict.reason,
+        "cause": None if known else verdict.cause,
+        "reportportal_url": None,  # the CI API does not name the launch
+        "results": [{
+            "test_id": playbook,
+            "success": verdict.outcome == PASSED,
+            # Closer to "skipped" than to "failed" for a consumer that knows
+            # only those two: it must not be counted as a failure.
+            "skipped": not known,
+            "duration": 0,
+            "error_message": "" if verdict.outcome == PASSED else message,
+            "status": verdict.outcome,
+        }],
     }
 
 
-def exit_code_for(outcome):
-    if outcome == "PASSED":
-        return EXIT_PASSED
-    if outcome in INFRA_STATUSES:
-        return EXIT_INFRA
-    return EXIT_FAILED
-
-
-def write_artifact(doc):
-    os.makedirs("test-results", exist_ok=True)
-    with open("test-results/summary.json", "w") as f:
-        json.dump(doc, f, indent=2)
-
-
-def rp_url_from_console(build_url, user, token):
-    """ReportPortal launch logged by a Control Plane (V2) result publisher."""
-    console = fetch(f"{build_url}consoleText", user, token) or ""
-    m = re.search(r"\[publish\] reportportal .*? published: (https://\S+)", console)
-    return m.group(1) if m else ""
-
-
-def _run():
-    user = os.environ.get("ORCHESTRAI_PIPELINE_USER", "")
-    token = os.environ.get("ORCHESTRAI_PIPELINE_TOKEN", "")
-    build_url = os.environ.get("BUILD_URL", "")
-    playbook = os.environ.get("PLAYBOOK_ID", "")
-    platform = os.environ.get("PLATFORM", "")
-
-    if not playbook or not platform:
-        print("::error::orchestrai_verdict.py: PLAYBOOK_ID and PLATFORM must be set",
-              file=sys.stderr)
-        sys.exit(EXIT_FAILED)
-
-    locale = os.environ.get("PLAYBOOK_LOCALE", "")
-    group_key = group_id(member_key(playbook, locale))
-
-    def finish(status, grp=None, reason=None, summary=None, how="", cause=None):
-        """Write the artifact, annotate, and exit with the mapped code."""
-        doc = make_summary(playbook, platform, status, grp=grp, reason=reason,
-                           summary=summary, cause=cause)
-        write_artifact(doc)
-        outcome = doc["outcome"]
-        code = exit_code_for(outcome)
-        if code == EXIT_INFRA:
-            print(f"::warning::{playbook} ({platform}): {outcome} — "
-                  f"{doc['infrastructure_reason']} (infrastructure, not a test failure)")
-        counts = group_counts(grp) if isinstance(grp, dict) else {}
-        print(f"{playbook} ({platform}): {outcome} (via {how}, counts={counts})")
-        sys.exit(code)
-
-    # No build URL at all: the batch never produced a build, so this playbook —
-    # and every other playbook in the same batch — never ran. That is
-    # infrastructure, not 13 (or 79) test failures.
-    if not build_url:
-        # Deliberately NOT ::error:: — finish() immediately annotates this as
-        # infrastructure, and emitting an error first contradicts that in the
-        # very place a reader looks to tell the two apart.
-        print(f"No OrchestrAI pipeline build URL for {playbook} ({platform})")
-        finish("NOT_RUN", reason=REASON_NO_BUILD, how="no build url", cause=CAUSE_NO_BUILD)
-
-    raw = fetch(f"{build_url}artifact/.pipeline/summary.json", user, token)
-    summary_unreachable = raw is None
-    try:
-        summary = json.loads(raw or "{}")
-    except Exception:
-        summary = {}
-    if not isinstance(summary, dict):
-        summary = {}
-
-    groups, groups_malformed = normalise_groups(summary)
-
-    out = os.environ.get("GITHUB_OUTPUT")
-    if out:
-        with open(out, "a") as f:
-            f.write(f"rp_url={summary.get('rp_launch_url', '') or rp_url_from_console(build_url, user, token)}\n")
-
-    # Primary: per-group rollup in summary.json.
-    status, how = None, ""
-    console_read, console_started = True, False
-    grp = groups.get(group_key)
-    if not isinstance(grp, dict):
-        grp = None
-    if grp is not None:
-        status = status_from_group(grp)
-        if status:
-            how = "summary.json groups"
-
-    # Fallback: scrape the build console's suite lifecycle. A readable console
-    # still wins over everything below — only if IT is silent too do we decide
-    # between infrastructure and a hard failure.
-    if status is None:
-        console = fetch(f"{build_url}consoleText", user, token)
-        console_read = console is not None
-        console_started = suite_start(console, group_key) is not None
-        status = status_from_console(console, group_key)
-        if status:
-            how = "console suite lifecycle"
-
-    if status is None:
-        # Neither source answered. Decide whether that is infrastructure or a
-        # genuine "this playbook was expected to report and did not".
-        if summary_unreachable:
-            # 401, network, aborted build: we could not read the build summary
-            # at all. Distinguishable from a legitimately empty document
-            # precisely because fetch() returns None rather than "".
-            finish("NOT_RUN", reason=REASON_NO_SUMMARY, summary=summary,
-                   how="build summary unreachable", cause=CAUSE_EVIDENCE_UNAVAILABLE)
-        if groups_malformed:
-            finish("INTERRUPTED", reason=REASON_BAD_SUMMARY, summary=summary,
-                   how="malformed summary.json", cause=CAUSE_MALFORMED_SUMMARY)
-        if has_infra_schema(summary):
-            # Infrastructure-aware pipeline: no result is not a playbook
-            # failure. It never ran only if the console proves its suite never
-            # started; a start with no result was cut off (a hang or a lost
-            # machine), and an unreadable console proves nothing.
-            if console_started:
-                finish("INTERRUPTED", grp=grp, summary=summary,
-                       reason="its suite started but never reported a result: the batch "
-                              "was cut off or the machine stopped responding",
-                       how="console suite started, no result", cause=CAUSE_DID_NOT_FINISH)
-            if not console_read:
-                finish("NOT_RUN", grp=grp, summary=summary,
-                       reason="no result for this playbook, and the build console "
-                              "could not be read to tell whether it started",
-                       how="console unreachable", cause=CAUSE_EVIDENCE_UNAVAILABLE)
-            status = "NOT_RUN"
-            how = "expected_groups (no session for this playbook)"
-
-    if status is None:
-        # Old pipeline, readable summary, no group and no console result:
-        # today's behaviour exactly — a hard failure.
-        write_artifact(make_summary(playbook, platform, "FAILED", summary=summary))
-        print(f"::error::No verdict for {playbook} ({platform}): "
-              f"no groups['{group_key}'] in summary.json and no suite result in the "
-              f"console. groups present: {list(groups.keys())}")
-        sys.exit(EXIT_FAILED)
-
-    reason = cause = None
-    if status in INFRA_STATUSES:
-        reason = infrastructure_reason(summary, grp, group_key)
-        cause = infra_cause(status, summary, grp, group_key)
-    finish(status, grp=grp, reason=reason, summary=summary, how=how, cause=cause)
-
-
-def main():
-    """_run() with a guaranteed artifact.
-
-    `upload-artifact` uses `if-no-files-found: ignore`, so an uncaught exception
-    here would delete this playbook from the aggregated report rather than
-    colouring it red — the report would silently undercount, which is strictly
-    worse than a wrong count. Any unexpected error becomes INTERRUPTED (2) with
-    the error named as the infrastructure reason.
-    """
-    try:
-        _run()
-    except SystemExit:
-        raise
-    except Exception as exc:                                  # noqa: BLE001
-        playbook = os.environ.get("PLAYBOOK_ID", "") or "unknown"
-        platform = os.environ.get("PLATFORM", "") or "unknown"
-        reason = f"the verdict step failed unexpectedly: {type(exc).__name__}: {exc}"
-        try:
-            write_artifact(make_summary(playbook, platform, "INTERRUPTED",
-                                        reason=reason, cause=CAUSE_VERDICT_ERROR))
-        except Exception:                                     # noqa: BLE001
-            pass
-        print(f"::warning::{playbook} ({platform}): INTERRUPTED — {reason} "
-              f"(infrastructure, not a test failure)")
-        sys.exit(EXIT_INFRA)
-
-
-if __name__ == "__main__":
-    main()
+def test_url(portal_url, run_id, verdict):
+    """The OrchestrAI page of the result that decided the verdict, or ""."""
+    deciding = next((t for t in verdict.tests if _outcome(t) not in PASS_OUTCOMES), None) or next(
+        iter(verdict.tests), {})
+    execution = deciding.get("execution_id")
+    if not (portal_url and run_id and execution):
+        return ""
+    quote = lambda value: urllib.parse.quote(str(value), safe="")  # noqa: E731
+    return f"{portal_url}/#/runs/{quote(run_id)}?tab=tests&exec={quote(execution)}&presentation=page"

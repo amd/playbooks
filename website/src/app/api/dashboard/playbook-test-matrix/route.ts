@@ -82,6 +82,7 @@ const OUTCOME_SEVERITY: Record<string, number> = {
   PASSED: 0,
   NOT_RUN: 1,
   INTERRUPTED: 2,
+  REPORTING_ERROR: 2,
   FAILED: 3,
   ERROR: 3,
 };
@@ -93,6 +94,7 @@ function orchestraiStatus(outcome: string): CellSummary["status"] {
     case "NOT_RUN":
       return "not-run";
     case "INTERRUPTED":
+    case "REPORTING_ERROR": // its result could not be read: not known to have failed
       return "interrupted";
     default:
       return "fail";

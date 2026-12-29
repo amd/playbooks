@@ -77,6 +77,7 @@ const ORCHESTRAI_LABELS: Record<string, string> = {
   ERROR: "Error",
   NOT_RUN: "Not run",
   INTERRUPTED: "Interrupted",
+  REPORTING_ERROR: "Not read",
 };
 
 function orchestraiTooltip(cell: PlaybookMatrixCell, info: OrchestraiCellInfo): string {

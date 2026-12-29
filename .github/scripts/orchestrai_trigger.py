@@ -10,8 +10,9 @@ OrchestrAI pipeline trigger
 For each batch (one per platform/device[+extra-tags]) builds a plan -- one
 session per playbook, sharing the batch's hardware -- and starts it through the
 OrchestrAI Control Plane CI API with the job's GitHub OIDC token.
-Records each batch's run id; every Test job then waits (--await-build) until
-the Control Plane has started its batch's pipeline build.
+Records each batch's run id; every Test job then waits (--await-run) until its
+batch's run has ended. The Control Plane's own run state decides that: nothing
+here needs, or looks for, the address of the build behind a run.
 
 Environment-specific values (provisioning scripts, TheRock URLs, Linux/Windows
 driver sources, run settings) come from .github/orchestrai-config.yml and the
@@ -32,7 +33,7 @@ Outputs:
     run_urls={...}    -> $GITHUB_OUTPUT   (batch_id -> OrchestrAI run URL)
     playbook_repo, playbook_sha -> $GITHUB_OUTPUT   (what every batch tests)
     --dry-run prints each plan/builds payload and starts nothing.
-    --await-build (Test jobs, RUN_ID/BATCH_ID env): build_url -> $GITHUB_OUTPUT
+    --await-run (Test jobs, RUN_ID/BATCH_ID env): exits 0 once the run has ended
     --run-status (RUN_ID env): status -> $GITHUB_OUTPUT, before a retry
 """
 
@@ -53,20 +54,29 @@ import urllib.request
 from orchestrai_keys import group_id, split_key
 
 # Control Plane CI API timing. Transient errors (network, 5xx, 429) are retried
-# for API_RETRY_SECONDS. A run waits for machines for its acquire_timeout; ours
-# waits that long plus BUILD_WAIT_MARGIN for its build.
+# for API_RETRY_SECONDS. A run waits for machines for its acquire_timeout and
+# then executes for at most its max_duration; a Test job waits RUN_WAIT_MARGIN
+# longer for each.
 API_TIMEOUT = 30
 API_RETRY_SECONDS = 600
-BUILD_WAIT_MARGIN = 30 * 60
+RUN_WAIT_MARGIN = 30 * 60
 POLL_SECONDS = 30
-# A run whose status does not change (usually: queued, waiting for machines)
-# is reported again this often in the job log.
+# A run that shows nothing new (usually: queued, waiting for machines) is
+# reported again this often in the job log.
 QUEUED_REPORT_SECONDS = 10 * 60
+# Refusals (401, 403, 404...) in a row after which a wait gives up: asking
+# again changes nothing. One alone can be a token that was not valid yet.
+MAX_REFUSALS = 3
 TERMINAL = {"passed", "failed", "unstable", "cancelled", "error"}
+# A run in one of these has not started executing: it waits for machines or
+# for its executor.
+NOT_STARTED = {"queued", "triggered", "unknown"}
+# The tests_summary counts of tests that have ended, as the run view names them.
+ENDED_COUNTS = ("passed", "failed", "errors", "skipped", "blocked", "did_not_finish", "not_run")
 
 
 def load_config(path):
-    import yaml  # only the config path needs it; --await-build runs without PyYAML
+    import yaml  # only the config path needs it; --await-run runs without PyYAML
     with open(path) as f:
         return yaml.safe_load(f)
 
@@ -420,7 +430,7 @@ def resolve_sha(repo, ref):
 
 # ---------------------------------------------------------------------------
 # OrchestrAI Control Plane CI API. One run per batch; the Control Plane queues it
-# for machines and starts its pipeline build. Auth is the job's GitHub OIDC token
+# for machines and executes it. Auth is the job's GitHub OIDC token
 # (the job needs `id-token: write`); no stored OrchestrAI token is used.
 # ---------------------------------------------------------------------------
 
@@ -594,7 +604,8 @@ def failure_reason(run):
                 scan(value, f"{key}.")
             elif value and any(w in key.lower() for w in ("error", "reason", "message", "failure", "detail")):
                 found.append(f"{prefix}{key}={value if isinstance(value, str) else json.dumps(value)}")
-    scan(run)
+    # tests_summary counts "errors": a number of tests, not why the run ended.
+    scan({k: v for k, v in (run or {}).items() if k != "tests_summary"})
     return "; ".join(found)[:800]
 
 
@@ -623,43 +634,80 @@ def run_progress(run, show_link=False, now=None, cp=None):
     return text + (f" {link}" if show_link and link else "")
 
 
-def await_builds(cp, runs, wait_seconds):
-    """Wait until each run has started its pipeline build; {batch_id: build URL}.
+def has_ended(run):
+    """The run is over, by the CI API's own word (terminal) or its status."""
+    return run.get("terminal") is True or run.get("status") in TERMINAL
 
-    Says in the job log what each run is doing as it changes (queued for
-    machines, running), and every QUEUED_REPORT_SECONDS while it does not."""
-    urls, pending = {}, dict(runs)
-    deadline = time.monotonic() + wait_seconds
-    seen = {}  # batch_id -> (status, when last reported)
-    while pending and time.monotonic() < deadline:
-        for bid, rid in list(pending.items()):
-            try:
-                run = api(cp, "GET", f"/runs/{urllib.parse.quote(rid, safe='')}").get("run") or {}
-            except ValueError as exc:
-                print(f"::warning::{bid}: run status unavailable: {exc}", file=sys.stderr)
-                continue
-            status, now = run.get("status") or "unknown", time.monotonic()
-            last = seen.get(bid)
-            if last is None or last[0] != status or now - last[1] >= QUEUED_REPORT_SECONDS:
-                print(f"  {bid}: {run_progress(run, show_link=last is None, cp=cp)}", file=sys.stderr, flush=True)
-                seen[bid] = (status, now)
-            url = run.get("pipeline_url") or ""
-            # Until Jenkins starts the build this is its queue item, which never
-            # reports a result; only a build URL can be handed to the test jobs.
-            if url and "/queue/" not in url:
-                urls[bid] = url.rstrip("/") + "/"
-                print(f"  {bid}: build {urls[bid]}", file=sys.stderr)
-                del pending[bid]
-            elif run.get("status") in TERMINAL:
-                reason = failure_reason(run)
-                print(f"::error::{bid}: run {rid} ended {run.get('status')} without a build"
-                      + (f": {reason}" if reason else ""), file=sys.stderr)
-                del pending[bid]
-        if pending:
-            time.sleep(POLL_SECONDS)
-    for bid in pending:
-        print(f"::error::{bid}: run did not start a build in time", file=sys.stderr)
-    return urls
+
+def tests_total(run):
+    """(tests in the run, {count name: tests that ended so}) from its
+    tests_summary; (0, {}) while the run has reported no test."""
+    summary = run.get("tests_summary")
+    if not isinstance(summary, dict):
+        return 0, {}
+    def number(key):
+        value = summary.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+    ended = {key: number(key) for key in ENDED_COUNTS if number(key)}
+    return max(number("total"), sum(ended.values())), ended
+
+
+def tests_progress(run):
+    """"5/24 tests done (4 passed, 1 failed)", or "" before the first test."""
+    total, ended = tests_total(run)
+    if not total:
+        return ""
+    return f"{sum(ended.values())}/{total} tests done" + (
+        f" ({', '.join(f'{n} {key}' for key, n in ended.items())})" if ended else "")
+
+
+def get_run(cp, rid, **kwargs):
+    """The CI API's view of one run."""
+    return api(cp, "GET", f"/runs/{urllib.parse.quote(rid, safe='')}", **kwargs).get("run") or {}
+
+
+def await_run(cp, bid, rid, acquire_seconds, execution_seconds):
+    """Wait until the run has ended; its last view, or None when it was not
+    seen to end.
+
+    acquire_seconds bounds the time it is queued, execution_seconds the time it
+    executes, each from when this job first saw it so. Says in the job log what
+    the run is doing as it changes (queued, running, each test that ends), and
+    every QUEUED_REPORT_SECONDS while it does not. An API that is down for a
+    while does not end the wait: the run goes on without it."""
+    begin = since = time.monotonic()
+    started, refusals = False, 0
+    seen, reported = None, 0.0  # what was last said, and when
+    while True:
+        run = None
+        try:
+            run = get_run(cp, rid)
+            refusals = 0
+        except ValueError as exc:
+            refusals = refusals + 1 if isinstance(exc, Refused) else 0
+            print(f"::warning::{bid}: run status unavailable: {exc}", file=sys.stderr, flush=True)
+            if refusals >= MAX_REFUSALS:
+                print(f"::error::{bid}: run {rid} cannot be read; its results are not known", file=sys.stderr)
+                return None
+        now = time.monotonic()
+        if run is not None:
+            doing = (run.get("status") or "unknown", tests_progress(run))
+            if doing != seen or now - reported >= QUEUED_REPORT_SECONDS:
+                print(f"  {bid}: {run_progress(run, show_link=seen is None, cp=cp)}"
+                      + (f": {doing[1]}" if doing[1] else ""), file=sys.stderr, flush=True)
+                seen, reported = doing, now
+            if has_ended(run):
+                reason = failure_reason(run) if doing[0] in ("failed", "error", "cancelled") else ""
+                print(f"  {bid}: run {rid} ended {doing[0]}" + (f": {reason}" if reason else ""), file=sys.stderr)
+                return run
+            if (doing[0] not in NOT_STARTED) != started:  # it started, or was queued again
+                started, since = not started, now
+        limit = execution_seconds if started else acquire_seconds
+        if now - since > limit or now - begin > acquire_seconds + execution_seconds:
+            print(f"::error::{bid}: run {rid} did not {'end' if started else 'start'} in time "
+                  f"({int(limit // 60)} min); it may still be active", file=sys.stderr)
+            return None
+        time.sleep(POLL_SECONDS)
 
 
 def acquire_timeout_minutes(config_path):
@@ -672,31 +720,6 @@ def acquire_timeout_minutes(config_path):
     return int(m.group(1))
 
 
-def await_build_main(config_path):
-    """--await-build: one Test job waits for its batch's build (RUN_ID, BATCH_ID).
-
-    Writes build_url to $GITHUB_OUTPUT; leaves it unset when the run ends or
-    times out without a build, which the verdict step reports as NOT_RUN.
-    """
-    rid, bid = os.environ.get("RUN_ID", ""), os.environ.get("BATCH_ID", "")
-    if not rid:
-        print(f"::error::batch {bid} has no OrchestrAI run (it failed to start, or its "
-              f"start was not confirmed; see Detect & Trigger)", file=sys.stderr)
-        return
-    try:
-        # The Control Plane holds a queued run for its acquire_timeout; never
-        # give up on it sooner.
-        wait = acquire_timeout_minutes(config_path) * 60 + BUILD_WAIT_MARGIN
-        url = await_builds(control_plane(), {bid: rid}, wait).get(bid, "")
-    except ValueError as exc:
-        print(f"::error::{exc}", file=sys.stderr)
-        return
-    out = os.environ.get("GITHUB_OUTPUT")
-    if url and out:
-        with open(out, "a") as f:
-            f.write(f"build_url={url}\n")
-
-
 def max_duration_minutes(config_path):
     """run_settings.max_duration from the config, read without PyYAML."""
     text = open(config_path, encoding="utf-8").read()
@@ -706,40 +729,55 @@ def max_duration_minutes(config_path):
     return int(m.group(1))
 
 
+def await_run_main(config_path):
+    """--await-run: one Test job waits for its batch's run (RUN_ID, BATCH_ID).
+
+    0 once the run has ended, whatever its result; 1 when there is no run or it
+    was not seen to end. The next step reads the playbooks' results either way
+    (orchestrai_batch_verdict.py)."""
+    rid, bid = os.environ.get("RUN_ID", ""), os.environ.get("BATCH_ID", "")
+    if not rid:
+        print(f"::error::batch {bid} has no OrchestrAI run (it failed to start, or its "
+              f"start was not confirmed; see Detect & Trigger)", file=sys.stderr)
+        return 1
+    try:
+        # The Control Plane holds a queued run for its acquire_timeout; never
+        # give up on it sooner.
+        run = await_run(control_plane(), bid, rid,
+                        acquire_timeout_minutes(config_path) * 60 + RUN_WAIT_MARGIN,
+                        max_duration_minutes(config_path) * 60 + RUN_WAIT_MARGIN)
+    except ValueError as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        return 1
+    return 0 if run else 1
+
+
 def run_status_main():
     """--run-status: the Control Plane's status for one run (RUN_ID), written as
     status=<status> to $GITHUB_OUTPUT: never_started without a run, nothing when
     it cannot be read. A retry needs the first run to have ended, or two runs of
-    the same playbooks could hold machines at once. Also writes build_url= when
-    the run started a pipeline build: its tests may have run even if the job
-    never saw that build (--await-build timed out or could not read the run)."""
+    the same playbooks could hold machines at once."""
     rid = os.environ.get("RUN_ID", "")
-    status, build_url = "never_started", ""
+    status = "never_started"
     if rid:
-        # A run whose build has just ended can read "running" for a while
-        # longer while the Control Plane closes it, so wait for it to end.
+        # A run that has just ended can read "running" for a while longer while
+        # the Control Plane closes it, so wait for it to end.
         deadline = time.monotonic() + int(os.environ.get("RUN_STATUS_WAIT_SECONDS", "900"))
         while True:
             try:
-                run = api(control_plane(), "GET", f"/runs/{urllib.parse.quote(rid, safe='')}").get("run") or {}
+                run = get_run(control_plane(), rid)
             except ValueError as exc:
                 print(f"::warning::run {rid} status unavailable: {exc}", file=sys.stderr)
                 return
             status = run.get("status") or ""
-            if status in TERMINAL or time.monotonic() >= deadline:
+            if has_ended(run) or time.monotonic() >= deadline:
                 break
             time.sleep(POLL_SECONDS)
-        url = run.get("pipeline_url") or ""
-        if url and "/queue/" not in url:  # a Jenkins queue item is not a build
-            build_url = url.rstrip("/") + "/"
-        print(f"run {rid}: {status or 'no status'}" + (f", build {build_url}" if build_url else ""),
-              file=sys.stderr)
+        print(f"run {rid}: {status or 'no status'}", file=sys.stderr)
     out = os.environ.get("GITHUB_OUTPUT")
     if status and out:
         with open(out, "a") as f:
             f.write(f"status={status}\n")
-            if build_url:
-                f.write(f"build_url={build_url}\n")
 
 
 def cancel_main():
@@ -758,8 +796,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=".github/orchestrai-config.yml")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--await-build", action="store_true",
-                    help="wait for one batch's build (Test jobs); see await_build_main")
+    ap.add_argument("--await-run", action="store_true",
+                    help="wait until one batch's run has ended (Test jobs); see await_run_main")
     ap.add_argument("--run-status", action="store_true",
                     help="write one run's Control Plane status (RUN_ID); see run_status_main")
     ap.add_argument("--cancel", action="store_true",
@@ -771,9 +809,8 @@ def main():
     if args.run_status:
         run_status_main()
         return
-    if args.await_build:
-        await_build_main(args.config)
-        return
+    if args.await_run:
+        sys.exit(await_run_main(args.config))
 
     cfg = apply_env_overrides(load_config(args.config))
     batches = json.loads(os.environ.get("BATCHES_JSON", "{}") or "{}")
@@ -896,7 +933,7 @@ def main():
                          "?tab=tests&presentation=page")
         print(f"Batch {bid}: {', '.join(batch['playbooks'])}: run {run_urls[bid]}", file=sys.stderr)
         emit()
-    # Each Test job waits for its own batch's build (--await-build), so a batch
+    # Each Test job waits for its own batch's run (--await-run), so a batch
     # still queued for machines never holds back the batches that have started.
     failed = [bid for bid in batches if bid not in runs]
     print(f"\nStarted {len(runs)} OrchestrAI run(s)", file=sys.stderr)
@@ -912,7 +949,7 @@ def main():
             f.write(f"playbook_sha={sha}\n")
 
     # Surface dropped batches HERE, at the trigger, instead of letting each of
-    # their downstream test jobs discover the gap one-by-one as "No build URL".
+    # their downstream test jobs discover the gap one by one.
     if not runs:
         # Nothing triggered at all: fail hard. There is no partial run to
         # preserve, and every downstream job would otherwise fail identically.
@@ -929,7 +966,7 @@ def main():
         # trigger; their own downstream jobs still fail, so the run as a whole
         # is not reported green.
         print(f"::error::{len(failed)} batch(es) failed to start and will report "
-              f"no build URL downstream: {', '.join(failed)}. The other "
+              f"no run downstream: {', '.join(failed)}. The other "
               f"{len(runs)} batch(es) were started and will run."
               + (f" Not confirmed, may have started (check OrchestrAI): {', '.join(unconfirmed)}."
                  if unconfirmed else ""),
