@@ -635,7 +635,7 @@ class WorkflowWiring(unittest.TestCase):
     def test_jobs_reporting_input_and_oidc_permission(self):
         wf = self.load("test-playbooks-orchestrai.yml")
         build = wf["jobs"]["stack-build"]
-        self.assertEqual(build["if"], "inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve'")
+        self.assertEqual(build["if"], "inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay'")
         steps = wf["jobs"]["detect-and-trigger"]["steps"]
         gate = next(s for s in steps if s.get("id") == "gate")
         self.assertIn(build["if"], gate["run"])

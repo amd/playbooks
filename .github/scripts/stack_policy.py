@@ -74,6 +74,10 @@ def check_shared(plan, proposed, observations, dispatches):
     This is a necessary check only. Artifact provenance, proposed tree and release
     authorization must be checked separately in a trusted workflow.
     """
+    import stack_frozen
+
+    if plan.get("lane") != "candidate" or plan != stack_frozen.plan("candidate"):
+        raise ValueError("Expected the complete candidate plan at the tested checkout")
     expected = {key(t) for t in plan["targets"] if t["profile"] == "shared"}
     scope = {(b, os, "halo", "") for b in pilot.BOOKS[:2] for os in pilot.PLATFORMS}
     if (

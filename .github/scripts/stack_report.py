@@ -39,6 +39,7 @@ def report(plan, requested, platform, dispatch, root):
             "locale": "",
             "inputs": targets[key]["inputs"],
             "status": "unverified",
+            "lock": targets[key].get("lock"),
         }
         if row["outcome"] == "MISSING":
             entry["reason"] = "missing_result"
@@ -85,13 +86,16 @@ def report(plan, requested, platform, dispatch, root):
         "source": plan["commit"],
         "intent": plan["intent"],
         "dispatch": dispatch,
+        "lane": plan.get("lane"),
         "entries": entries,
         "promoted": False,
     }
 
 
 def main():
-    plan = pilot.plan()
+    import stack_frozen
+
+    plan = stack_frozen.plan(os.environ["STACK_SET"])
     if os.environ["GITHUB_SHA"] != plan["commit"]:
         raise ValueError("Collector source changed")
     result = report(

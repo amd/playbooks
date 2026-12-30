@@ -223,7 +223,7 @@ def validate_scope(batches):
 
 
 def dispatch_id():
-    return f"stack-pilot/record/{os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}"
+    return f"stack-pilot/record/{os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}/{os.environ['STACK_SET']}"
 
 
 if __name__ == "__main__":
@@ -235,7 +235,14 @@ if __name__ == "__main__":
         check_dispatch()
         if os.environ.get("PILOT_MODE") == "record":
             validate_scope(json.loads(os.environ["PILOT_BATCHES"]))
-    doc = plan()
+    if args.dispatch and os.environ.get("PILOT_MODE") == "record":
+        import stack_frozen
+
+        doc = stack_frozen.plan(os.environ["STACK_SET"])
+        if not set(os.environ["PLAYBOOK_INPUT"].split(",")) <= {t["book"] for t in doc["targets"]}:
+            raise ValueError("Requested playbook does not have a lock for this lane")
+    else:
+        doc = plan()
     args.out.parent.mkdir(exist_ok=True, parents=True)
     args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     for target in doc["targets"]:

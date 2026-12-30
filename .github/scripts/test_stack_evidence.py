@@ -17,6 +17,7 @@ from unittest.mock import patch
 import orchestrai_trigger as trigger
 import run_playbook_tests as runner
 import stack_evidence as evidence
+import stack_frozen as frozen
 import stack_pilot as pilot
 import stack_policy as policy
 import stack_replay
@@ -127,7 +128,9 @@ class PilotEvidence(unittest.TestCase):
 
     def test_shared_gate_demands_four_exact_clean_replays(self):
         proposed, trials, dispatches = {}, {}, {}
-        for i, target in enumerate(self.plan["targets"]):
+        plan = frozen.plan("candidate")
+        dispatch = self.dispatch + "/candidate"
+        for i, target in enumerate(plan["targets"]):
             if target["profile"] != "shared":
                 continue
             key = policy.key(target)
@@ -140,8 +143,11 @@ class PilotEvidence(unittest.TestCase):
             )
             runtime_data = record["runtime"]
             runtime_data["os"] = target["os"]
-            runtime_data["packages"].update(peft="1", trl="1", datasets="4.4.0", bitsandbytes="1")
-            record["wheels"] = {name: "a" * 64 for name in runtime_data["packages"]}
+            _, pin = frozen.select(target["book"], target["os"], "candidate")
+            runtime_data["python"] = pin["python"]
+            runtime_data["packages"] = {**{k: v[0] for k, v in pin["wheels"].items()}, "pip": pin["pip"]}
+            record.update(lock=pin["digest"], dispatch=dispatch, intent=plan["intent"])
+            record["wheels"] = {k: v[1] for k, v in pin["wheels"].items()}
             bom = {
                 **record,
                 "run_id": "r1",
@@ -150,9 +156,9 @@ class PilotEvidence(unittest.TestCase):
                 "native_pass": True,
                 "flaky": False,
             }
-            lock = stack_replay.draft(bom, self.plan, self.dispatch)
+            lock = stack_replay.draft(bom, plan, dispatch)
             proposed[key] = lock
-            dispatches[key] = self.dispatch
+            dispatches[key] = dispatch
             trials[key] = {
                 "bom": bom,
                 "replay": {
@@ -163,7 +169,7 @@ class PilotEvidence(unittest.TestCase):
             }
 
         def check():
-            return policy.check_shared(self.plan, proposed, trials, dispatches)
+            return policy.check_shared(plan, proposed, trials, dispatches)
 
         self.assertEqual(check(), {"coverage": "complete", "promoted": False})
         prior = trials.pop(key)
@@ -178,7 +184,8 @@ class PilotEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             check()
         # A different torch hash for the second consumer is invalid even if its own replay agrees.
-        changed = stack_replay.draft(trials[key]["bom"], self.plan, self.dispatch)
+        changed = copy.deepcopy(proposed[key])
+        changed["wheels"]["torch"][1] = "c" * 64
         proposed[key] = changed
         trials[key]["replay"].update(draft=changed, digest=pilot.digest(changed))
         with self.assertRaises(ValueError):
@@ -300,7 +307,7 @@ class PilotEvidence(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             tests = runner.extract_tests(path / "README.md", platform, "halo")
         env = {
-            "PLAYBOOK_REF": self.dispatch,
+            "PLAYBOOK_REF": self.dispatch + "/current",
             "PLAYBOOK_REPO": pilot.SOURCE,
             "PLAYBOOK_SHA": self.plan["commit"],
         }

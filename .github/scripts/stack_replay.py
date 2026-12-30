@@ -38,7 +38,7 @@ def draft(bom, plan, dispatch):
     ):
         raise ValueError("Need an independently checked first pass")
     runtime = checked["runtime"]
-    if target["profile"] != "shared" or runtime["git"]:
+    if (target["profile"] != "shared" and not target.get("lock")) or runtime["git"]:
         raise ValueError("Legacy and Git inputs need an independently verified wheel build")
     packages = runtime["packages"]
     wheels = checked["wheels"]
@@ -73,7 +73,7 @@ def run(folder, *args):
     ).stdout
 
 
-def install(folder, wheels, wheelhouse=None, *, target=None):
+def install(folder, wheels, wheelhouse=None, *, target=None, report=None, check=True):
     versions = evidence.clean_map({k: v[0] for k, v in wheels.items()}, r"[A-Za-z0-9_.+!\-]{1,120}")
     hashes = evidence.clean_map({k: v[1] for k, v in wheels.items()}, "[0-9a-f]{64}")
     if not wheels:
@@ -110,11 +110,12 @@ def install(folder, wheels, wheelhouse=None, *, target=None):
             "--force-reinstall",
             "--no-compile",
             *(["--target", str(target)] if target else []),
+            *(["--report", str(report)] if report else []),
             *sources,
             "-r",
             str(path),
         )
-    if not target:
+    if check and not target:
         run(folder, "-m", "pip", "check")
 
 
@@ -153,10 +154,20 @@ def main():
     )
     opts = parser.parse_args()
     bom = json.loads(opts.bom.read_text(encoding="utf-8"))
-    lock = draft(bom, pilot.plan(), opts.dispatch)
+    import stack_frozen
+
+    lane = opts.dispatch.split("/")[-1]
+    plan = stack_frozen.plan(lane)
+    lock = draft(bom, plan, opts.dispatch)
     result = {"draft": lock, "digest": pilot.digest(lock), "promoted": False}
     if opts.venv:
-        runtime = replay(lock, opts.venv, opts.wheelhouse)
+        with tempfile.TemporaryDirectory() as tmp:
+            house = opts.wheelhouse
+            if house is None:
+                data, selection = stack_frozen.select(bom["book"], bom["os"], lane)
+                house = Path(tmp)
+                stack_frozen.prepare(data, selection, house)
+            runtime = replay(lock, opts.venv, house)
         if not runtime["gpu_ok"] or any(
             runtime[k] != bom["runtime"][k] for k in ("gfx", "driver", "hip", "kernel")
         ):

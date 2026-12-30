@@ -85,12 +85,39 @@ package versions and SHA-256 hashes.
    and `promoted: false`.
 
 The current pins are an experimental comparison point. Only a later GPU
-run can establish a known-good control. The hosted Unsloth build is a
-package check. The lab path still uses the documented Git install.
+run can establish a known-good control.
+
+## Replay the draft locks
+
+[hosted-lock.json](hosted-lock.json) records the exact wheel versions, SHA-256
+hashes and interpreter seeds from [the hosted resolution run](https://github.com/amd/playbooks/actions/runs/52688666832).
+It contains six current targets and four changed shared targets. It has no
+release authority. Linux uses CPython 3.12.16 and Windows uses 3.12.10.
+
+Select `stack_mode=replay` to exercise the runner's two installation steps
+for each of those sets. The job creates disposable venvs, checks the source
+builds and downloaded wheels against the recorded digests, installs offline
+with hash checking, then decodes the emitted package evidence. It checks the
+CPU tensor and every installed package. It skips host provisioning, GPU
+checks, model downloads and training. A missing or changed wheel blocks the
+replay. It never falls forward to another version.
+
+To refresh, run `resolve` from the new source, inspect its plan and inventories,
+and download all six artifacts into a clean folder. From that same checkout
+generate a new file, review the diff, then rerun `replay` on the proposed tree.
+
+```sh
+python .github/scripts/stack_frozen.py export artifacts --run RUN_ID --out proposed-lock.json
+```
+
+The exporter recomputes the compatibility report and base hashes. A new
+base dependency needs an explicit review of the shared package membership.
+No task in this workflow commits or promotes the resulting file.
 
 ## Record an observation
 
 The default mode is `off`. On a trusted ref use `record`, `device=halo`,
+`stack_set=current` or `stack_set=candidate` (shared consumers only),
 an explicit comma-separated list of the playbook IDs above, one OS, English
 (empty locale), API reporting and one machine. Select a single ID if the
 controller places the requested playbooks in different batches. The workflow
@@ -115,20 +142,21 @@ issues. No scheduled run or PR uses the pilot.
 
 ## Reproduce a reviewed observation
 
-Check out the exact recorded commit. Use a reviewed, first-pass shared-profile
+Check out the exact recorded commit. Use a reviewed, first-pass
 BOM and the dispatch marker from that run. The example expects the same OS,
 Python patch version, ABI, driver, kernel and GPU. Use paths that do not exist.
 
 ```sh
-python .github/scripts/stack_replay.py --bom bom.json --dispatch stack-pilot/record/RUN_ID/ATTEMPT --out replay.json --venv replay-env
+python .github/scripts/stack_replay.py --bom bom.json --dispatch stack-pilot/record/RUN_ID/ATTEMPT/current --out replay.json --venv replay-env
 ```
 
+Use the actual marker ending in `current` or `candidate` from the execution.
 Omit `--venv` to draft only. Add `--wheelhouse DIR` for an offline set
-including the locally built ROCm wheel. Otherwise the command rebuilds that
-wheel and uses PyPI and AMD stable. Every non-seed distribution must have a
-matching wheel hash. The replay checks the complete environment including
-the interpreter's pip and setuptools seed. Git and untracked source builds
-are held for separate build verification. The legacy Unsloth profile is
+including locally built wheels. Otherwise the command rebuilds the pinned
+sources and uses PyPI and the selected AMD index. Every non-seed distribution
+must have a matching wheel hash. The replay checks the complete environment
+including pip. Both the lab and hosted replay build Unsloth from the
+hash-checked archive of its pinned Git commit. The legacy Unsloth profile is
 ineligible for promotion. Review the source of any artifact before installing packages.
 
 ## Limits before automation

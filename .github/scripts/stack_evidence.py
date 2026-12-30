@@ -86,6 +86,18 @@ def validate(record, plan, target, dispatch):
         "locale": target["locale"],
         "dispatch": dispatch,
     }
+    lock = None
+    if "lane" in plan:
+        import stack_frozen
+
+        if not dispatch.endswith("/" + plan["lane"]):
+            raise ValueError("Mismatched lock selection")
+        data, lock = stack_frozen.select(target["book"], target["os"], plan["lane"])
+        expected["lock"] = lock["digest"]
+        if target["lock"] != lock["digest"]:
+            raise ValueError("Wrong package lock")
+    else:
+        data = pilot.intent()
     if any(record.get(key) != value for key, value in expected.items()):
         raise ValueError("Evidence is for another target, source, attempt or stack")
     statuses = record["steps"]
@@ -97,7 +109,6 @@ def validate(record, plan, target, dispatch):
         raise ValueError("Missing or unexpected README steps")
     runtime = project(record["runtime"]) if record["runtime"] else {}
     wheels = clean_map(record["wheels"], "[0-9a-f]{64}")
-    data = pilot.intent()
     if pilot.digest(data) != plan["intent"]:
         raise ValueError("Plan does not match the checked-out manifest")
     profile = data["profiles"][target["profile"]]
@@ -134,10 +145,13 @@ def validate(record, plan, target, dispatch):
         and all(k in wheels for k in pilot.AMD)
         and (
             target["profile"] != "unsloth"
+            or lock is not None
             or runtime["git"].get("unsloth")
             == data["playbooks"][target["book"]]["packages"][0].split("@")[-1]
         )
     )
+    if lock is not None:
+        complete = complete and stack_frozen.matches(lock, runtime, wheels)
     item = data["playbooks"][target["book"]]
     for spec in item["packages"] + item.get(target["os"], []) + profile["bootstrap"]:
         name = re.split(r"[\[ <>=!]", spec, maxsplit=1)[0].replace("_", "-").lower()
@@ -176,7 +190,9 @@ def collect(run, test, plan, target, dispatch):
 
 
 def save(directory, key, batch, verdict):
-    plan = pilot.plan()
+    import stack_frozen
+
+    plan = stack_frozen.plan(os.environ["STACK_SET"])
     if batch["arch"] != "halo" or len(verdict.tests) != 1 or plan["commit"] != os.environ["GITHUB_SHA"]:
         raise ValueError("Missing or ambiguous execution")
     (target,) = [t for t in plan["targets"] if t["book"] == key and t["os"] == batch["platform"]]

@@ -55,14 +55,20 @@ on:
   workflow_dispatch:
     inputs:
       stack_mode:
-        description: 'Halo pilot. Plan previews six targets. Resolve installs shared wheels on hosted runners. Record requests hardware.'
+        description: 'Halo pilot. Plan previews six targets. Resolve selects wheels. Replay checks pinned installs on hosted runners. Record requests hardware.'
         type: choice
         default: 'off'
         options:
           - 'off'
           - plan
           - resolve
+          - replay
           - record
+      stack_set:
+        description: 'Draft wheel set for record mode only. Unsloth uses current.'
+        type: choice
+        default: current
+        options: [current, candidate]
       locale:
         description: 'Locale to test: empty for English, a locale (zh-CN) for its translations only, or all for English and zh-CN, as the scheduled run'
         required: false
@@ -118,6 +124,9 @@ on:
 permissions:
   contents: read
 
+env:
+  STACK_SET: ${{ inputs.stack_set || 'current' }}
+
 # Don't pile up runs on the shared hardware fleet: one run per ref, and cancel
 # superseded PR runs (but never cancel an in-flight scheduled/dispatch run).
 concurrency:
@@ -128,13 +137,13 @@ concurrency:
 
 jobs:
   stack-build:
-    if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve'
+    if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay'
     name: Package checks (${{ matrix.profile }}, ${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        profile: ${{ fromJSON(inputs.stack_mode == 'resolve' && '["shared","unsloth"]' || '["shared"]') }}
+        profile: ${{ fromJSON(inputs.stack_mode != 'plan' && '["shared","unsloth"]' || '["shared"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -143,15 +152,24 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Select the recorded Python patch for replay
+        if: inputs.stack_mode == 'replay'
+        id: interpreter
+        shell: bash
+        run: |
+          python -c 'import platform,json; print("version="+json.load(open("stack/hosted-lock.json"))["systems"][platform.system().lower()]["python"])' >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
-          python-version: '3.12'
-      - if: matrix.profile == 'shared'
+          python-version: ${{ steps.interpreter.outputs.version || '3.12' }}
+      - if: inputs.stack_mode != 'replay' && matrix.profile == 'shared'
         run: python -X utf8 .github/scripts/stack_build.py --out pilot-wheels --verify-repeat
       - name: Exercise offline replay on Windows
         if: matrix.profile == 'shared' && runner.os == 'Windows'
         run: python -X utf8 -m unittest discover -s .github/scripts -p 'test_stack_replay.py' -v
 
+      - name: Exercise the two lab installation steps with the hosted lock
+        if: inputs.stack_mode == 'replay'
+        run: python -X utf8 -u .github/scripts/stack_rehearse.py --profile ${{ matrix.profile }} --out installs/replay.json
       - name: Install pinned wheel resolver
         if: inputs.stack_mode == 'resolve'
         run: >-
@@ -163,7 +181,7 @@ jobs:
         if: inputs.stack_mode == 'resolve' && matrix.profile == 'unsloth'
         run: python -X utf8 -u .github/scripts/stack_legacy.py --out installs/isolated.json
       - name: Save package checks
-        if: always() && inputs.stack_mode == 'resolve'
+        if: always() && (inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: stack-installs-${{ matrix.profile }}-${{ matrix.os }}-${{ github.run_attempt }}
@@ -208,7 +226,7 @@ jobs:
           JU: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
           JT: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
         run: |
-          if [ "${{ inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' }}" = true ]; then
+          if [ "${{ inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay' }}" = true ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           elif [ -n "$JU" ] && [ -n "$JT" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -368,7 +386,7 @@ jobs:
         run: python3 .github/scripts/orchestrai_prepare_matrices.py
 
       - name: Validate and render the Halo stack pilot
-        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'record'
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay' || inputs.stack_mode == 'record'
         env:
           PILOT_MODE: ${{ inputs.stack_mode }}
           PILOT_BATCHES: ${{ steps.prepare-matrices.outputs.batch_matrix || '[]' }}
@@ -385,14 +403,14 @@ jobs:
         if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve'
         run: python3 .github/scripts/stack_candidate.py --out stack-results/candidate.json
       - name: Exercise runner and verdict regressions on Linux
-        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve'
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay'
         run: |
           python3 .github/scripts/test_run_playbook_tests.py
           for test in trigger native_results batch_verdict verdict prepare_matrices; do
             python3 ".github/tests/test_orchestrai_${test}.py"
           done
       - name: Save pilot plan
-        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'record'
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay' || inputs.stack_mode == 'record'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: stack-plan-${{ github.run_attempt }}
@@ -810,7 +828,7 @@ jobs:
         run: |
           echo "detect-and-trigger: ${{ needs.detect-and-trigger.result }}"
           echo "batches:            ${{ needs.test-batches.result }}"
-          if [ "${{ inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' }}" = true ] && [ "${{ needs.stack-build.result }}" != success ]; then
+          if [ "${{ inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay' }}" = true ] && [ "${{ needs.stack-build.result }}" != success ]; then
             echo "::error::Pilot build checks failed"; exit 1
           fi
           # A failure or cancellation in detect/matrix/trigger skips the batch
