@@ -55,12 +55,13 @@ on:
   workflow_dispatch:
     inputs:
       stack_mode:
-        description: 'Halo stack pilot. Plan checks all six targets without hardware. Record tests the workflow commit.'
+        description: 'Halo pilot. Plan previews six targets. Resolve installs shared wheels on hosted runners. Record requests hardware.'
         type: choice
         default: 'off'
         options:
           - 'off'
           - plan
+          - resolve
           - record
       locale:
         description: 'Locale to test: empty for English, a locale (zh-CN) for its translations only, or all for English and zh-CN, as the scheduled run'
@@ -127,7 +128,7 @@ concurrency:
 
 jobs:
   stack-build:
-    if: inputs.stack_mode == 'plan'
+    if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve'
     name: Rebuild ROCm twice (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -136,7 +137,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-    timeout-minutes: 12
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -148,6 +149,21 @@ jobs:
       - name: Exercise offline replay on Windows
         if: runner.os == 'Windows'
         run: python -X utf8 -m unittest discover -s .github/scripts -p 'test_stack_replay.py' -v
+
+      - name: Install pinned wheel resolver
+        if: inputs.stack_mode == 'resolve'
+        run: >-
+          python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r stack/resolver-requirements.txt
+      - name: Compare clean and shared installs of current and changed stable wheels
+        if: inputs.stack_mode == 'resolve'
+        run: python -X utf8 -u .github/scripts/stack_install.py --wheel-dir pilot-wheels --out installs/inventory.json
+      - name: Save package checks
+        if: always() && inputs.stack_mode == 'resolve'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: stack-installs-${{ matrix.os }}-${{ github.run_attempt }}
+          path: installs/inventory.json
+          if-no-files-found: warn
 
   detect-and-trigger:
     name: Detect & Trigger
@@ -187,7 +203,7 @@ jobs:
           JU: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
           JT: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
         run: |
-          if [ "${{ inputs.stack_mode == 'plan' }}" = true ]; then
+          if [ "${{ inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' }}" = true ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           elif [ -n "$JU" ] && [ -n "$JT" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -347,7 +363,7 @@ jobs:
         run: python3 .github/scripts/orchestrai_prepare_matrices.py
 
       - name: Validate and render the Halo stack pilot
-        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'record'
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'record'
         env:
           PILOT_MODE: ${{ inputs.stack_mode }}
           PILOT_BATCHES: ${{ steps.prepare-matrices.outputs.batch_matrix || '[]' }}
@@ -361,17 +377,17 @@ jobs:
           python3 .github/scripts/stack_pilot.py --dispatch --out stack-results/plan.json
           python3 -m unittest discover -s .github/scripts -p 'test_stack*.py' -v
       - name: Preview stable AMD wheels common to both operating systems
-        if: inputs.stack_mode == 'plan'
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve'
         run: python3 .github/scripts/stack_candidate.py --out stack-results/candidate.json
       - name: Exercise runner and verdict regressions on Linux
-        if: inputs.stack_mode == 'plan'
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve'
         run: |
           python3 .github/scripts/test_run_playbook_tests.py
           for test in trigger native_results batch_verdict verdict prepare_matrices; do
             python3 ".github/tests/test_orchestrai_${test}.py"
           done
       - name: Save pilot plan
-        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'record'
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'record'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: stack-plan-${{ github.run_attempt }}
@@ -789,7 +805,7 @@ jobs:
         run: |
           echo "detect-and-trigger: ${{ needs.detect-and-trigger.result }}"
           echo "batches:            ${{ needs.test-batches.result }}"
-          if [ "${{ inputs.stack_mode == 'plan' }}" = true ] && [ "${{ needs.stack-build.result }}" != success ]; then
+          if [ "${{ inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' }}" = true ] && [ "${{ needs.stack-build.result }}" != success ]; then
             echo "::error::Pilot build checks failed"; exit 1
           fi
           # A failure or cancellation in detect/matrix/trigger skips the batch

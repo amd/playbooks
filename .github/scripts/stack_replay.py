@@ -69,11 +69,11 @@ def run(folder, *args):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PIP_", "PYTHON", "UV_"))}
     env["PIP_CONFIG_FILE"] = os.devnull
     return subprocess.run(
-        [str(python_in(folder)), "-I", *args], env=env, capture_output=True, check=True, timeout=1800
+        [str(python_in(folder)), "-I", "-B", *args], env=env, capture_output=True, check=True, timeout=1800
     ).stdout
 
 
-def install(folder, wheels, wheelhouse=None):
+def install(folder, wheels, wheelhouse=None, *, target=None):
     versions = evidence.clean_map({k: v[0] for k, v in wheels.items()}, r"[A-Za-z0-9_.+!\-]{1,120}")
     hashes = evidence.clean_map({k: v[1] for k, v in wheels.items()}, "[0-9a-f]{64}")
     if not wheels:
@@ -108,11 +108,14 @@ def install(folder, wheels, wheelhouse=None):
             "--require-hashes",
             "--no-deps",
             "--force-reinstall",
+            "--no-compile",
+            *(["--target", str(target)] if target else []),
             *sources,
             "-r",
             str(path),
         )
-    run(folder, "-m", "pip", "check")
+    if not target:
+        run(folder, "-m", "pip", "check")
 
 
 def replay(lock, folder, wheelhouse=None):
