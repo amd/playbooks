@@ -18,6 +18,7 @@ import orchestrai_trigger as trigger
 import run_playbook_tests as runner
 import stack_evidence as evidence
 import stack_pilot as pilot
+import stack_report
 import stack_runtime as runtime
 
 
@@ -126,6 +127,47 @@ class PilotEvidence(unittest.TestCase):
                 evidence.decode(bad)
         with self.assertRaises(ValueError):
             evidence.project({**self.record["runtime"], "driver": "C:/private/file"})
+
+    def test_downloaded_batch_requires_complete_first_pass(self):
+        book = pilot.BOOKS[0]
+        row = {
+            "arch": "halo",
+            "platform": "linux",
+            "playbook": book,
+            "stack_verified": True,
+            "outcome": "PASSED",
+            "flaky": False,
+            "attempt": 1,
+        }
+        raw = self.collect(self.record)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / book).mkdir()
+            batch = root / "batch.json"
+            bom = root / book / "bom.json"
+
+            def run(rows):
+                batch.write_text(json.dumps(rows))
+                result = stack_report.report(self.plan, [book], "linux", self.dispatch, root)
+                self.assertFalse(result["promoted"])
+                return result["entries"][0]["status"]
+
+            self.assertEqual(run([row]), "unverified")
+            bom.write_text(json.dumps(raw))
+            self.assertEqual(run([row]), "observed_pass")
+            for changes in (
+                {"flaky": True},
+                {"attempt": 2},
+                {"stack_verified": False},
+                {"outcome": "FAILED"},
+            ):
+                self.assertEqual(run([{**row, **changes}]), "unverified")
+            for rows in ([], [row, row], [{**row, "arch": "halo_box"}], [{**row, "covered_by": book}]):
+                with self.assertRaises(ValueError):
+                    run(rows)
+            bom.write_text(json.dumps({**raw, "dispatch": "old"}))
+            with self.assertRaises(ValueError):
+                run([row])
 
     def test_one_batch_and_exact_coverage(self):
         env = {"PLAYBOOK_INPUT": ",".join(pilot.BOOKS), "PLATFORMS": "linux"}

@@ -723,6 +723,19 @@ jobs:
           # Every batch that should report: one without an artifact is NO RESULTS.
           EXPECTED_BATCHES: ${{ needs.detect-and-trigger.outputs.batch_matrix }}
         run: python3 .github/scripts/orchestrai_batch_verdict.py --merge batch-results
+      - name: Verify the requested Halo targets
+        if: inputs.stack_mode == 'record'
+        env:
+          PLAYBOOK_INPUT: ${{ inputs.playbook_id }}
+          PLATFORMS: ${{ inputs.platform }}
+        run: python3 .github/scripts/stack_report.py
+      - name: Save the pilot observations
+        if: always() && inputs.stack_mode == 'record'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: stack-report-${{ github.run_attempt }}
+          path: stack-report.json
+          if-no-files-found: error
       # One issue per failed playbook, listing every device, OS and locale it failed
       # on, or a comment on its open one, when main itself was tested: the nightly, or a manual run of main.
       # A PR's failures are its author's to fix, and stay on the PR.
