@@ -18,6 +18,7 @@ import orchestrai_trigger as trigger
 import run_playbook_tests as runner
 import stack_evidence as evidence
 import stack_pilot as pilot
+import stack_policy as policy
 import stack_replay
 import stack_report
 import stack_runtime as runtime
@@ -121,6 +122,65 @@ class PilotEvidence(unittest.TestCase):
             self.collect(self.record, job_id="j2")
         self.record["steps"][-1][1] = "skip"
         self.assertFalse(self.collect(self.record)["verified"])
+
+    def test_shared_gate_demands_four_exact_clean_replays(self):
+        proposed, trials, dispatches = {}, {}, {}
+        for i, target in enumerate(self.plan["targets"]):
+            if target["profile"] != "shared":
+                continue
+            key = policy.key(target)
+            record = copy.deepcopy(self.record)
+            record.update(
+                book=target["book"],
+                os=target["os"],
+                inputs=target["inputs"],
+                steps=[[name, "pass"] for name in target["steps"]],
+            )
+            runtime_data = record["runtime"]
+            runtime_data["os"] = target["os"]
+            runtime_data["packages"].update(peft="1", trl="1", datasets="4.4.0", bitsandbytes="1")
+            record["wheels"] = {name: "a" * 64 for name in runtime_data["packages"]}
+            bom = {
+                **record,
+                "run_id": "r1",
+                "execution_id": f"e{i}",
+                "attempt": 1,
+                "native_pass": True,
+                "flaky": False,
+            }
+            lock = stack_replay.draft(bom, self.plan, self.dispatch)
+            proposed[key] = lock
+            dispatches[key] = self.dispatch
+            trials[key] = {
+                "bom": bom,
+                "replay": {
+                    "draft": lock,
+                    "digest": pilot.digest(lock),
+                    "replayed": copy.deepcopy(runtime_data),
+                },
+            }
+
+        def check():
+            return policy.check_shared(self.plan, proposed, trials, dispatches)
+
+        self.assertEqual(check(), {"coverage": "complete", "promoted": False})
+        prior = trials.pop(key)
+        with self.assertRaises(ValueError):
+            check()
+        trials[key] = prior
+        trials[key]["replay"]["replayed"]["packages"]["torch"] = "2.99"
+        with self.assertRaises(ValueError):
+            check()
+        trials[key]["replay"]["replayed"] = trials[key]["bom"]["runtime"]
+        trials[key]["bom"]["wheels"]["torch"] = "c" * 64
+        with self.assertRaises(ValueError):
+            check()
+        # A different torch hash for the second consumer is invalid even if its own replay agrees.
+        changed = stack_replay.draft(trials[key]["bom"], self.plan, self.dispatch)
+        proposed[key] = changed
+        trials[key]["replay"].update(draft=changed, digest=pilot.digest(changed))
+        with self.assertRaises(ValueError):
+            check()
 
     def test_only_complete_first_pass_wheels_can_be_replayed(self):
         row = self.collect(self.record)

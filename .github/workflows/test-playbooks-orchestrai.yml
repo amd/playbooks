@@ -360,6 +360,9 @@ jobs:
         run: |
           python3 .github/scripts/stack_pilot.py --dispatch --out stack-results/plan.json
           python3 -m unittest discover -s .github/scripts -p 'test_stack*.py' -v
+      - name: Preview stable AMD wheels common to both operating systems
+        if: inputs.stack_mode == 'plan'
+        run: python3 .github/scripts/stack_candidate.py --out stack-results/candidate.json
       - name: Exercise runner and verdict regressions on Linux
         if: inputs.stack_mode == 'plan'
         run: |
@@ -372,7 +375,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: stack-plan-${{ github.run_attempt }}
-          path: stack-results/plan.json
+          path: stack-results/
           if-no-files-found: error
 
       # Checked before anything is reserved: the Test jobs outlive a

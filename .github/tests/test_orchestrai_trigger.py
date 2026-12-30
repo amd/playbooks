@@ -626,7 +626,7 @@ class PerBatchWait(unittest.TestCase):
 
 
 class WorkflowWiring(unittest.TestCase):
-    """Same jobs as before; Detect & Trigger and !orc can request OIDC tokens."""
+    """Check the controller and the limited permissions of the optional build."""
 
     def load(self, name):
         with open(os.path.join(GITHUB_DIR, "workflows", name)) as f:
@@ -634,7 +634,13 @@ class WorkflowWiring(unittest.TestCase):
 
     def test_jobs_reporting_input_and_oidc_permission(self):
         wf = self.load("test-playbooks-orchestrai.yml")
-        self.assertEqual(list(wf["jobs"]), ["detect-and-trigger", "test-batches",
+        build = wf["jobs"]["stack-build"]
+        self.assertEqual(build["if"], "inputs.stack_mode == 'plan'")
+        self.assertEqual(build["permissions"], {"contents": "read"})
+        self.assertEqual(build["strategy"]["matrix"]["os"], ["ubuntu-latest", "windows-latest"])
+        self.assertEqual(wf["on"]["workflow_dispatch"]["inputs"]["stack_mode"]["default"], "off")
+        self.assertIn("stack-build", wf["jobs"]["test-gate"]["needs"])
+        self.assertEqual(list(wf["jobs"]), ["stack-build", "detect-and-trigger", "test-batches",
                                             "cancel-runs", "playbook-results", "test-gate"])
         reporting = wf["on"]["workflow_dispatch"]["inputs"]["reporting"]
         self.assertEqual((reporting["default"], reporting["options"]), ("api", ["api", "reportportal"]))

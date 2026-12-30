@@ -151,10 +151,11 @@ def describe(data, book, platform, tests, path):
     }
 
 
-def plan():
+def plan(data=None):
     import run_playbook_tests as runner
 
-    data = intent()
+    if data is None:
+        data = intent()
     rows = []
     for book in BOOKS:
         path = runner.find_playbook_path(book, ROOT)

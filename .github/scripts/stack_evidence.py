@@ -98,6 +98,8 @@ def validate(record, plan, target, dispatch):
     runtime = project(record["runtime"]) if record["runtime"] else {}
     wheels = clean_map(record["wheels"], "[0-9a-f]{64}")
     data = pilot.intent()
+    if pilot.digest(data) != plan["intent"]:
+        raise ValueError("Plan does not match the checked-out manifest")
     profile = data["profiles"][target["profile"]]
     pkgs = runtime.get("packages", {})
     complete = (
