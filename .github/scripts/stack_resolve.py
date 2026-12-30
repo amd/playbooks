@@ -16,17 +16,7 @@ import stack_pilot as pilot
 
 STABLE = "https://stable.repo.amd.com/rocm/whl-next/"
 PYPI = "https://pypi.org/simple"
-AMD_WHEELS = (
-    *pilot.AMD,
-    "rocm-sdk-core",
-    "rocm-sdk-device-gfx1151",
-    "rocm-sdk-libraries",
-    "rocm-bootstrap",
-    "triton",
-    "amd-torch-device-gfx1151",
-    "amd-torch-device-gfx115x",
-    "amd-torchvision-device-gfx1151",
-)
+AMD_WHEELS = pilot.AMD_WHEELS
 TRIPLES = {"linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-msvc"}
 BOOKS = pilot.BOOKS[:2]
 
@@ -43,8 +33,8 @@ def parse_versions(output, local):
     for line in output.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if line == "rocm @ " + local:
-            name, version = "rocm", stack_build.VERSION
+        if line in local:
+            name, version = local[line]
         else:
             found = re.fullmatch(r"([a-z0-9][a-z0-9-]*)==([0-9][A-Za-z0-9_.+!\-]*)", line)
             if not found:
@@ -56,7 +46,7 @@ def parse_versions(output, local):
     return pins
 
 
-def resolve(specs, target, local, fixed):
+def resolve(specs, target, local, fixed, *, index=STABLE, amd=AMD_WHEELS):
     args = [
         "uv",
         "--no-config",
@@ -75,8 +65,8 @@ def resolve(specs, target, local, fixed):
         "--no-annotate",
         "--no-header",
     ]
-    for name in AMD_WHEELS:
-        args.extend(["--find-links", STABLE + name + "/"])
+    for name in amd:
+        args.extend(["--find-links", index + name + "/"])
     constraints = [f"{name}=={ver}" for name, ver in fixed.items() if name != "rocm"]
     with tempfile.TemporaryDirectory() as tmp:
         if constraints:
@@ -85,7 +75,7 @@ def resolve(specs, target, local, fixed):
             args.extend(["--constraints", str(path)])
         result = subprocess.run(
             args,
-            input="\n".join([*specs, local]) + "\n",
+            input="\n".join(specs) + "\n",
             env=clean_env(),
             check=True,
             text=True,
@@ -100,14 +90,15 @@ def group(data, target, rocm, control=None):
     profile = data["profiles"]["shared"]
     if profile["index"] != STABLE or any(data["playbooks"][k]["profile"] != "shared" for k in BOOKS):
         raise ValueError("Unexpected pilot base")
-    local = rocm.resolve(strict=True).as_uri()
+    wheel = rocm.resolve(strict=True).as_uri()
+    local = {"rocm @ " + wheel: ("rocm", stack_build.VERSION)}
 
     def freeze(pins):
         return {name: v for name, v in pins.items() if name not in AMD_WHEELS}
 
     steps = pilot.commands(data, BOOKS[0], target)
     base = resolve(
-        [q for _, _, specs in steps[:-1] for q in specs],
+        [wheel] + [q for _, _, specs in steps[:-1] for q in specs],
         target,
         local,
         freeze(control["base"]) if control else {},
@@ -118,21 +109,23 @@ def group(data, target, rocm, control=None):
     for book in BOOKS:
         fixed = freeze(control["consumers"][book]) if control else {}
         requirements = pilot.commands(data, book, target)
-        pins = resolve([q for _, _, specs in requirements for q in specs], target, local, {**fixed, **base})
+        pins = resolve(
+            [wheel] + [q for _, _, specs in requirements for q in specs], target, local, {**fixed, **base}
+        )
         if not base.items() <= pins.items() or (control and freeze(pins) != fixed):
             raise ValueError("Consumer changed the base or floated unrelated dependencies")
         consumers[book] = pins
     return {"base": base, "consumers": consumers}
 
 
-def download(pins, house):
+def download(pins, house, *, index=STABLE, family=AMD_WHEELS, built=("rocm",)):
     """Fetch only the selected native wheels. Keep AMD and PyPI sources separate."""
     from email.parser import BytesParser
     from hashlib import file_digest
     from zipfile import ZipFile
 
-    for amd, source in ((True, STABLE), (False, PYPI)):
-        specs = [f"{k}=={v}" for k, v in pins.items() if k != "rocm" and (k in AMD_WHEELS) == amd]
+    for amd, source in ((True, index), (False, PYPI)):
+        specs = [f"{k}=={v}" for k, v in pins.items() if k not in built and (k in family) == amd]
         if specs:
             subprocess.run(
                 [

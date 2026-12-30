@@ -129,11 +129,12 @@ concurrency:
 jobs:
   stack-build:
     if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve'
-    name: Rebuild ROCm twice (${{ matrix.os }})
+    name: Package checks (${{ matrix.profile }}, ${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        profile: ${{ fromJSON(inputs.stack_mode == 'resolve' && '["shared","unsloth"]' || '["shared"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -145,9 +146,10 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
-      - run: python -X utf8 .github/scripts/stack_build.py --out pilot-wheels --verify-repeat
+      - if: matrix.profile == 'shared'
+        run: python -X utf8 .github/scripts/stack_build.py --out pilot-wheels --verify-repeat
       - name: Exercise offline replay on Windows
-        if: runner.os == 'Windows'
+        if: matrix.profile == 'shared' && runner.os == 'Windows'
         run: python -X utf8 -m unittest discover -s .github/scripts -p 'test_stack_replay.py' -v
 
       - name: Install pinned wheel resolver
@@ -155,14 +157,17 @@ jobs:
         run: >-
           python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r stack/resolver-requirements.txt
       - name: Compare clean and shared installs of current and changed stable wheels
-        if: inputs.stack_mode == 'resolve'
+        if: inputs.stack_mode == 'resolve' && matrix.profile == 'shared'
         run: python -X utf8 -u .github/scripts/stack_install.py --wheel-dir pilot-wheels --out installs/inventory.json
+      - name: Check the isolated Unsloth revision and ROCm 7.14 profile
+        if: inputs.stack_mode == 'resolve' && matrix.profile == 'unsloth'
+        run: python -X utf8 -u .github/scripts/stack_legacy.py --out installs/isolated.json
       - name: Save package checks
         if: always() && inputs.stack_mode == 'resolve'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: stack-installs-${{ matrix.os }}-${{ github.run_attempt }}
-          path: installs/inventory.json
+          name: stack-installs-${{ matrix.profile }}-${{ matrix.os }}-${{ github.run_attempt }}
+          path: installs/
           if-no-files-found: warn
 
   detect-and-trigger:
@@ -826,3 +831,21 @@ jobs:
             echo "::error::Required playbooks did not all pass — see Results by Device"; exit 1
           fi
           echo "All required tests passed (or none were needed)"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: inputs.stack_mode == 'resolve'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: inputs.stack_mode == 'resolve'
+        with:
+          pattern: stack-*-${{ github.run_attempt }}
+          path: package-results
+      - name: Verify both operating systems and summarize package checks
+        if: inputs.stack_mode == 'resolve'
+        run: python3 .github/scripts/stack_compat.py package-results --out compatibility.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: inputs.stack_mode == 'resolve'
+        with:
+          name: stack-compatibility-${{ github.run_attempt }}
+          path: compatibility.json
+          if-no-files-found: error

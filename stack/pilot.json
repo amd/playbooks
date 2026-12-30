@@ -23,6 +23,8 @@
       "torchvision": "0.27.0+rocm7.14.0",
       "torchaudio": "2.11.0+rocm7.14.0",
       "bootstrap": [],
+      "rocm_bootstrap": "0.1.0",
+      "rocm_sha256": "77c622d8eef7bf7fa1af70d410a05a621abbd2baaf53e52ab268dc6d140e15b2",
       "exception": "Keep the documented ROCm 7.14 combination isolated until a stable replacement passes."
     }
   },
@@ -59,6 +61,7 @@
     "unsloth-llms-finetuning": {
       "venv": "unsloth-env",
       "profile": "unsloth",
+      "sdist_sha256": "e1b2c13b6ff213754ba603fe1d3b6c4ec37759ef29738d8d1af60ae71e74a1da",
       "packages": [
         "unsloth[amd] @ git+https://github.com/unslothai/unsloth.git@8ef9a526b6e7b72bcf5d71e880b65195f20a9dc3"
       ],

@@ -27,16 +27,16 @@ TOOLS = (
 )
 
 
-def check_wheel(path):
+def check_wheel(path, version=VERSION):
     with zipfile.ZipFile(path) as archive:
-        raw = archive.read(f"rocm-{VERSION}.dist-info/METADATA")
+        raw = archive.read(f"rocm-{version}.dist-info/METADATA")
     meta = BytesParser().parsebytes(raw)
     dependencies = meta.get_all("Requires-Dist", [])
     if (
         meta.get("Name") != "rocm"
-        or meta.get("Version") != VERSION
+        or meta.get("Version") != version
         or not any(
-            dep.startswith(f"rocm-sdk-device-gfx1151=={VERSION}") and 'extra == "device"' in dep
+            dep.startswith(f"rocm-sdk-device-gfx1151=={version}") and 'extra == "device"' in dep
             for dep in dependencies
         )
     ):
@@ -44,17 +44,23 @@ def check_wheel(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(destination):
+def build_sdist(destination, url, digest, archive, tools, limit=1024 * 1024):
+    """Check the complete archive before invoking its build backend."""
     destination = destination.resolve()
-    destination.mkdir()
     with tempfile.TemporaryDirectory(prefix="pb-") as temp:
         root = Path(temp)
-        with urllib.request.urlopen(SOURCE, timeout=45) as r:
-            source = r.read(1024 * 1024)
-        if hashlib.sha256(source).hexdigest() != SHA256:
-            raise ValueError("ROCm source changed")
-        (root / ARCHIVE).write_bytes(source)
-        (root / "build.txt").write_text(TOOLS, encoding="utf-8")
+        if Path(archive).name != archive or not archive.endswith(".tar.gz"):
+            raise ValueError("Unexpected archive filename")
+        sha = hashlib.sha256()
+        with urllib.request.urlopen(url, timeout=90) as response, (root / archive).open("xb") as output:
+            while part := response.read(1024 * 1024):
+                if output.tell() + len(part) > limit:
+                    raise ValueError("Oversize source archive")
+                output.write(part)
+                sha.update(part)
+        if sha.hexdigest() != digest:
+            raise ValueError("Package source changed")
+        (root / "build.txt").write_text(tools, encoding="utf-8")
         venv.create(root / "builder", with_pip=True)
         python = root / "builder" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         env = {
@@ -99,8 +105,13 @@ def build(destination):
             "--no-deps",
             "--wheel-dir",
             str(destination),
-            ARCHIVE,
+            archive,
         )
+
+
+def build(destination):
+    destination.mkdir()
+    build_sdist(destination, SOURCE, SHA256, ARCHIVE, TOOLS)
     return check_wheel(destination / WHEEL)
 
 

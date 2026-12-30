@@ -1,7 +1,8 @@
 # Halo stack pilot
 
-This branch exercises the English tests on Halo (gfx1151). Each row has separate
-Linux and Windows targets. No version has been promoted. No GPU result is available.
+This opt-in branch targets English Halo (gfx1151) playbooks. The table tracks
+GPU workload validation. Hosted package tests are reported separately.
+No version has been promoted.
 
 | Playbook | Install profile | Linux | Windows |
 | --- | --- | --- | --- |
@@ -49,6 +50,44 @@ conflicting dependency and checks the original module is unchanged. Live
 jobs use independent venvs. The shared-environment experiment does not
 establish GPU reuse, read-only system ACLs, or speedups.
 
+## Install the actual packages without lab access
+
+Select `stack_mode=resolve` for the manual workflow. This is a larger check
+than `plan`. Each shared-profile job downloads several GB of wheels and uses
+disposable Python 3.12 environments. It has read-only repository permissions.
+It does not contact the lab. Use the `stack-compatibility` artifact for
+the cross-platform summary and the `stack-installs` artifacts for individual
+package versions and SHA-256 hashes.
+
+1. Resolve a common base on each OS. Constrain each consumer to that base.
+   Keep its other packages fixed for the candidate. Only a changed AMD group
+   triggers the second trial. Fetch the selected native AMD wheels from
+   AMD and ordinary packages from PyPI. Check names and versions against
+   each wheel's metadata.
+2. Install the exact, hash-pinned wheels offline in clean venvs. Then install
+   one base, make its files read-only, and expose it via a .pth file to a
+   separate venv for each consumer. Verify the installed inventory, import
+   locations, dependency consistency, rejection of `torch<2.12` and all
+   base file hashes after each consumer. Times for the shared trials exclude
+   the initial base install. The read-only flags do not provide a security
+   boundary.
+3. For Unsloth, build the ROCm 7.14.0 package and the archive of the exact
+   Git commit in independent builder venvs. Verify archive and build tool
+   hashes first. This profile uses gfx11 device support and rocm-bootstrap
+   0.1.0 from the legacy index. Its Git revision excludes datasets 4.4.x,
+   which the Windows fine-tuning playbook needs. Keep its inventory
+   independent of the shared base.
+4. Check a CPU tensor operation with ROCm PyTorch separately from package
+   consistency. A failed CPU probe stays visible even if the package
+   inventory matches. Neither result qualifies as GPU or README evidence.
+   Reject missing targets, source drift, conflicting base hashes and any
+   unrelated dependency change. The result always has `known_good: null`
+   and `promoted: false`.
+
+The current pins are an experimental comparison point. Only a later GPU
+run can establish a known-good control. The hosted Unsloth build is a
+package check. The lab path still uses the documented Git install.
+
 ## Record an observation
 
 The default mode is `off`. On a trusted ref use `record`, `device=halo`,
@@ -90,7 +129,7 @@ wheel and uses PyPI and AMD stable. Every non-seed distribution must have a
 matching wheel hash. The replay checks the complete environment including
 the interpreter's pip and setuptools seed. Git and untracked source builds
 are held for separate build verification. The legacy Unsloth profile is
-record-only. Review the source of any artifact before installing packages.
+ineligible for promotion. Review the source of any artifact before installing packages.
 
 ## Limits before automation
 

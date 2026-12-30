@@ -104,7 +104,7 @@ def check_shared(plan, proposed, observations, dispatches):
         base = {
             name: v
             for name, v in lock["wheels"].items()
-            if name in pilot.AMD or name.startswith("rocm") or name == "fsspec"
+            if name in pilot.AMD_WHEELS or name.startswith("rocm") or name == "fsspec"
         }
         signature = (lock["python"], lock["abi"], base)
         if bases.setdefault(k[1], signature) != signature:

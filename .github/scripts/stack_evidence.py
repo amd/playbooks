@@ -120,9 +120,15 @@ def validate(record, plan, target, dispatch):
         and "transformers" in pkgs
         and (
             target["profile"] != "shared"
-            or all(
-                pkgs.get(k) == pilot.stack_build.VERSION and k in wheels
-                for k in ("rocm", "rocm-sdk-core", "rocm-sdk-libraries", "rocm-sdk-device-gfx1151")
+            or (
+                all(
+                    pkgs.get(k) == pilot.stack_build.VERSION and k in wheels
+                    for k in ("rocm", *pilot.SDK_WHEELS)
+                )
+                and all(
+                    pkgs.get(k) == profile[name] and k in wheels for k, name in pilot.DEVICE_WHEELS.items()
+                )
+                and all(k in wheels for k in pkgs if k in pilot.AMD_WHEELS)
             )
         )
         and all(k in wheels for k in pilot.AMD)

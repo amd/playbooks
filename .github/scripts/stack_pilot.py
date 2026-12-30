@@ -23,6 +23,13 @@ SOURCE = "https://github.com/" + REPO
 BOOKS = ("pytorch-rocm-llms", "pytorch-finetuning", "unsloth-llms-finetuning")
 PLATFORMS = ("linux", "windows")
 AMD = ("torch", "torchvision", "torchaudio")
+DEVICE_WHEELS = {
+    "amd-torch-device-gfx1151": "torch",
+    "amd-torch-device-gfx115x": "torch",
+    "amd-torchvision-device-gfx1151": "torchvision",
+}
+SDK_WHEELS = ("rocm-sdk-core", "rocm-sdk-libraries", "rocm-sdk-device-gfx1151")
+AMD_WHEELS = (*AMD, *DEVICE_WHEELS, *SDK_WHEELS, "rocm-bootstrap", "triton")
 MANIFEST = ROOT / "stack/pilot.json"
 
 
@@ -65,6 +72,8 @@ def commands(data, book, platform):
         raise ValueError("Invalid source")
     extra = "[device-" + data["gfx"] + "]"
     wheels = [k + (extra if k != "torchaudio" else "") + "==" + profile[k] for k in AMD]
+    if item["profile"] == "unsloth":
+        wheels.append("rocm-bootstrap==" + profile["rocm_bootstrap"])
     steps = []
     if profile["bootstrap"]:
         steps.append(("bootstrap", "https://pypi.org/simple", profile["bootstrap"]))

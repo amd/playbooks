@@ -47,6 +47,7 @@ class PilotEvidence(unittest.TestCase):
                 k: "a" * 64
                 for k in (
                     *pilot.AMD,
+                    *pilot.DEVICE_WHEELS,
                     "rocm",
                     "rocm-sdk-core",
                     "rocm-sdk-libraries",
@@ -69,6 +70,7 @@ class PilotEvidence(unittest.TestCase):
                 "git": {},
                 "packages": {
                     **{k: profile[k] for k in pilot.AMD},
+                    **{k: profile[name] for k, name in pilot.DEVICE_WHEELS.items()},
                     "transformers": "5.10.1",
                     "safetensors": "0.6.2",
                     "accelerate": "1.0",
@@ -195,6 +197,14 @@ class PilotEvidence(unittest.TestCase):
         row["runtime"]["git"]["accelerate"] = "a" * 40
         with self.assertRaises(ValueError):
             stack_replay.draft(row, self.plan, self.dispatch)
+
+    def test_wrong_or_unhashed_device_package_is_not_verified(self):
+        name = "amd-torch-device-gfx1151"
+        del self.record["wheels"][name]
+        self.assertFalse(self.collect(self.record)["verified"])
+        self.record["wheels"][name] = "a" * 64
+        self.record["runtime"]["packages"][name] = "2.15.0+rocm10.2.0"
+        self.assertFalse(self.collect(self.record)["verified"])
 
     def test_all_direct_dependencies_are_present(self):
         del self.record["runtime"]["packages"]["accelerate"]
