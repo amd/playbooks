@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "device": "halo",
+  "gfx": "gfx1151",
+  "platforms": [
+    "linux",
+    "windows"
+  ],
+  "locale": "",
+  "profiles": {
+    "shared": {
+      "index": "https://stable.repo.amd.com/rocm/whl-next/",
+      "torch": "2.14.0+rocm10.2.0",
+      "torchvision": "0.29.0+rocm10.2.0",
+      "torchaudio": "2.11.0.3+rocm10.2.0",
+      "bootstrap": [
+        "fsspec==2025.9.0"
+      ]
+    },
+    "unsloth": {
+      "index": "https://repo.amd.com/rocm/whl-multi-arch/",
+      "torch": "2.12.0+rocm7.14.0",
+      "torchvision": "0.27.0+rocm7.14.0",
+      "torchaudio": "2.11.0+rocm7.14.0",
+      "bootstrap": [],
+      "exception": "Keep the documented ROCm 7.14 combination isolated until a stable replacement passes."
+    }
+  },
+  "playbooks": {
+    "pytorch-rocm-llms": {
+      "venv": "pytorch-env",
+      "profile": "shared",
+      "packages": [
+        "transformers==5.10.1",
+        "safetensors",
+        "accelerate",
+        "sentencepiece",
+        "protobuf"
+      ]
+    },
+    "pytorch-finetuning": {
+      "venv": "finetune-venv",
+      "profile": "shared",
+      "packages": [
+        "transformers==5.10.1",
+        "safetensors==0.6.2",
+        "accelerate",
+        "peft",
+        "trl",
+        "fsspec[http]>=2023.1.0,<=2025.9.0"
+      ],
+      "linux": [
+        "bitsandbytes"
+      ],
+      "windows": [
+        "datasets==4.4.0"
+      ]
+    },
+    "unsloth-llms-finetuning": {
+      "venv": "unsloth-env",
+      "profile": "unsloth",
+      "packages": [
+        "unsloth[amd] @ git+https://github.com/unslothai/unsloth.git@8ef9a526b6e7b72bcf5d71e880b65195f20a9dc3"
+      ],
+      "windows": [
+        "triton-windows"
+      ]
+    }
+  }
+}

@@ -282,6 +282,21 @@ def main():
                        first_reason=prev.get("reason", ""),
                        batch_run_url=prev.get("batch_run_url") or prev.get("run_url", ""))
         write_summary(key, batch, verdict, out_dir)
+        if os.environ.get("STACK_MODE") == "record" and verdict.outcome in ("PASSED", "FAILED"):
+            import stack_evidence
+            try:
+                row["stack_verified"] = stack_evidence.save(out_dir / key, key, batch, verdict)
+            except Exception as exc:  # noqa: BLE001
+                # Logs are private. Never include raw parser errors in public results.
+                print(f"::warning::No usable stack evidence for {key} ({type(exc).__name__})")
+                row["stack_verified"] = False
+            if verdict.outcome == "PASSED" and not row["stack_verified"]:
+                verdict = verdicts.Verdict(REPORTING_ERROR, "stack_evidence",
+                                           "Missing or mismatched stack evidence")
+                row.update(outcome=verdict.outcome, rc=2, cause=verdict.cause, reason=verdict.reason)
+                (out_dir / key / "summary.json").write_text(
+                    json.dumps(verdicts.make_summary(key, batch["platform"], verdict), indent=2),
+                    encoding="utf-8")
         rows.append(row)
     retried = rows
     if first:

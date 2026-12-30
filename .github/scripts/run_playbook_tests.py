@@ -1100,6 +1100,7 @@ def run_test(
     test: TestBlock,
     playbook_path: Path,
     results_dir: Path,
+    extra_env: Optional[dict] = None,
 ) -> TestResult:
     """Execute a single test block."""
     print(f"\n{'='*60}")
@@ -1228,7 +1229,7 @@ def run_test(
     start_time = time.time()
     try:
         returncode, timed_out, stdout, stderr = run_step_command(
-            cmd, workdir, test.timeout, {**os.environ, "PYTHONUNBUFFERED": "1"}
+            cmd, workdir, test.timeout, {**os.environ, **(extra_env or {}), "PYTHONUNBUFFERED": "1"}
         )
         duration = time.time() - start_time
 
@@ -1353,6 +1354,11 @@ def _run_playbook_tests_at_path(
         readme_path, platform, device, locale=locale, localized_only=localized_only
     )
 
+    recording = None
+    if os.environ.get("PLAYBOOK_REF", "").startswith("stack-pilot/"):
+        from stack_runtime import Recording
+        recording = Recording(playbook_id, platform, device, locale, playbook_path, tests)
+
     if not tests:
         print(f"\nNo tests found for platform '{platform}' in {playbook_id}")
         # Write empty results
@@ -1396,7 +1402,10 @@ def _run_playbook_tests_at_path(
             )
             continue
 
-        result = run_test(test, playbook_path, results_dir)
+        if recording:
+            result = run_test(test, playbook_path, results_dir, recording.env)
+        else:
+            result = run_test(test, playbook_path, results_dir)
         suite.results.append(result)
 
         if not result.success and not result.skipped:
@@ -1466,6 +1475,9 @@ def _run_playbook_tests_at_path(
         if result.error_message:
             print(f"         {result.error_message}")
 
+    if recording and not recording.finish(suite.results, results_dir):
+        print("Pilot could not verify the active virtual environment")
+        return False
     return all_passed
 
 

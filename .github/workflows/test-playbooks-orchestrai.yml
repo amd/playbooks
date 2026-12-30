@@ -54,6 +54,14 @@ on:
     - cron: '0 1 * * *'
   workflow_dispatch:
     inputs:
+      stack_mode:
+        description: 'Halo stack pilot. Plan checks all six targets without hardware. Record tests the workflow commit.'
+        type: choice
+        default: 'off'
+        options:
+          - 'off'
+          - plan
+          - record
       locale:
         description: 'Locale to test: empty for English, a locale (zh-CN) for its translations only, or all for English and zh-CN, as the scheduled run'
         required: false
@@ -156,7 +164,9 @@ jobs:
           JU: ${{ secrets.ORCHESTRAI_PIPELINE_USER }}
           JT: ${{ secrets.ORCHESTRAI_PIPELINE_TOKEN }}
         run: |
-          if [ -n "$JU" ] && [ -n "$JT" ]; then
+          if [ "${{ inputs.stack_mode == 'plan' }}" = true ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$JU" ] && [ -n "$JT" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
@@ -263,7 +273,7 @@ jobs:
         if: steps.gate.outputs.enabled == 'true'
         env:
           TESTED_REPO: ${{ github.event.pull_request.head.repo.clone_url }}
-          TESTED_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_SHA: ${{ inputs.stack_mode == 'record' && github.sha || github.event.pull_request.head.sha }}
           TESTED_REF: ${{ inputs.playbook_ref }}
         run: |
           repo=${TESTED_REPO:-$(python3 -c "import yaml; print(yaml.safe_load(open('.github/orchestrai-config.yml'))['playbook_repo'])")}
@@ -313,6 +323,35 @@ jobs:
           BATCH_JOBS: "true"  # one Test job per batch: bound the batch matrix
         run: python3 .github/scripts/orchestrai_prepare_matrices.py
 
+      - name: Validate and render the Halo stack pilot
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'record'
+        env:
+          PILOT_MODE: ${{ inputs.stack_mode }}
+          PILOT_BATCHES: ${{ steps.prepare-matrices.outputs.batch_matrix || '[]' }}
+          PLAYBOOK_INPUT: ${{ inputs.playbook_id }}
+          PLAYBOOK_REF_INPUT: ${{ inputs.playbook_ref }}
+          DEVICES: ${{ inputs.device }}
+          PLATFORMS: ${{ inputs.platform }}
+          LOCALE: ${{ inputs.locale }}
+          MACHINES: ${{ inputs.machines_per_hw_group }}
+        run: |
+          python3 .github/scripts/stack_pilot.py --dispatch --out stack-results/plan.json
+          python3 -m unittest discover -s .github/scripts -p 'test_stack*.py' -v
+      - name: Exercise runner and verdict regressions on Linux
+        if: inputs.stack_mode == 'plan'
+        run: |
+          python3 .github/scripts/test_run_playbook_tests.py
+          for test in trigger native_results batch_verdict verdict prepare_matrices; do
+            python3 ".github/tests/test_orchestrai_${test}.py"
+          done
+      - name: Save pilot plan
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'record'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: stack-plan-${{ github.run_attempt }}
+          path: stack-results/plan.json
+          if-no-files-found: error
+
       # Checked before anything is reserved: the Test jobs outlive a
       # GitHub-hosted runner's 6 h limit.
       - name: Require a self-hosted wait runner
@@ -329,6 +368,7 @@ jobs:
         if: steps.gate.outputs.enabled == 'true' && steps.prepare-matrices.outputs.has_entries == 'true'
         env:
           BATCHES_JSON: ${{ steps.prepare-matrices.outputs.batches }}
+          STACK_MODE: ${{ inputs.stack_mode }}
           GIT_REF: ${{ github.ref }}
           MACHINES_PER_HW_GROUP: ${{ github.event.inputs.machines_per_hw_group || '' }}
           ORCHESTRAI_THEROCK_URL: ${{ vars.ORCHESTRAI_THEROCK_URL }}
@@ -347,7 +387,7 @@ jobs:
           # orchestrai_trigger.py tests playbook_repo@playbook_ref there. Fork PRs
           # never reach this step: the secret gate above is false without secrets.
           ORCHESTRAI_PLAYBOOK_REPO: ${{ github.event.pull_request.head.repo.clone_url }}
-          ORCHESTRAI_PLAYBOOK_SHA: ${{ github.event.pull_request.head.sha }}
+          ORCHESTRAI_PLAYBOOK_SHA: ${{ inputs.stack_mode == 'record' && github.sha || github.event.pull_request.head.sha }}
           ORCHESTRAI_PLAYBOOK_REF: ${{ inputs.playbook_ref }}
           # reportportal (default, also the nightly) or api; the repo variable
           # sets it for runs without inputs. A PR's results stay in OrchestrAI.
@@ -402,6 +442,7 @@ jobs:
     continue-on-error: ${{ toJson(matrix.required) == '[]' }}
     # The Control Plane CI API, for every step that reads the batch's run.
     env:
+      STACK_MODE: ${{ inputs.stack_mode }}
       ORCHESTRAI_V2_CI_API_URL: ${{ vars.ORCHESTRAI_V2_CI_API_URL }}
       ORCHESTRAI_V2_OIDC_AUDIENCE: ${{ vars.ORCHESTRAI_V2_OIDC_AUDIENCE }}
       ORCHESTRAI_V2_PORTAL_URL: ${{ vars.ORCHESTRAI_V2_PORTAL_URL }}
@@ -687,7 +728,7 @@ jobs:
       # A PR's failures are its author's to fix, and stay on the PR.
       - name: Open issues for failed playbooks
         if: >-
-          !cancelled() && github.ref == 'refs/heads/main'
+          !cancelled() && inputs.stack_mode != 'record' && github.ref == 'refs/heads/main'
           && (github.event_name == 'schedule'
               || (github.event_name == 'workflow_dispatch' && inputs.playbook_ref == 'main'))
         env:
@@ -713,6 +754,12 @@ jobs:
           # jobs, so require success here rather than checking only "failure".
           if [ "${{ needs.detect-and-trigger.result }}" != "success" ]; then
             echo "::error::Detect/trigger did not succeed — the pipeline did not run"; exit 1
+          fi
+          if [ "${{ inputs.stack_mode == 'record' }}" = true ] && {
+            [ "${{ needs.detect-and-trigger.outputs.has_entries }}" != true ] ||
+            [ "${{ needs.playbook-results.result }}" != success ]
+          }; then
+            echo "::error::Incomplete pilot coverage"; exit 1
           fi
           # A batch job fails only when one of its required playbooks did not
           # pass (batches with nothing required are continue-on-error).

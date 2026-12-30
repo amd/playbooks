@@ -815,6 +815,9 @@ def main():
     cfg = apply_env_overrides(load_config(args.config))
     batches = json.loads(os.environ.get("BATCHES_JSON", "{}") or "{}")
     git_ref = os.environ.get("GIT_REF", "")
+    if os.environ.get("STACK_MODE") == "record":
+        from stack_pilot import dispatch_id
+        git_ref = dispatch_id()
 
     cfg_errs = validate_config(cfg, batches)
     if cfg_errs:

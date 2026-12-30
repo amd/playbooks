@@ -1,0 +1,222 @@
+# Copyright Advanced Micro Devices, Inc.
+#
+# SPDX-License-Identifier: MIT
+
+"""Halo pilot. Resolve the same README test selection on controller and DUT."""
+
+import argparse
+import contextlib
+import dataclasses
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+REPO = "amd/playbooks"
+SOURCE = "https://github.com/" + REPO
+BOOKS = ("pytorch-rocm-llms", "pytorch-finetuning", "unsloth-llms-finetuning")
+PLATFORMS = ("linux", "windows")
+AMD = ("torch", "torchvision", "torchaudio")
+MANIFEST = ROOT / "stack/pilot.json"
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def git(*args):
+    return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True).strip()
+
+
+def intent():
+    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if (
+        data["schema"] != 1
+        or data["device"] != "halo"
+        or data["gfx"] != "gfx1151"
+        or data["locale"]
+        or sorted(data["playbooks"]) != sorted(BOOKS)
+        or data["platforms"] != list(PLATFORMS)
+    ):
+        raise ValueError("Unexpected pilot scope")
+    return data
+
+
+def commands(data, book, platform):
+    item = data["playbooks"][book]
+    profile = data["profiles"][item["profile"]]
+    versions = [profile[k] for k in AMD]
+    if (
+        not all(re.fullmatch(r"[0-9.]+\+rocm[0-9.]+", v) for v in versions)
+        or len({v.split("+")[1] for v in versions}) != 1
+    ):
+        raise ValueError("Expected a matched ROCm wheel group")
+    index = profile["index"]
+    if index not in (
+        "https://stable.repo.amd.com/rocm/whl-next/",
+        "https://repo.amd.com/rocm/whl-multi-arch/",
+    ):
+        raise ValueError("Invalid source")
+    extra = "[device-" + data["gfx"] + "]"
+    wheels = [k + (extra if k != "torchaudio" else "") + "==" + profile[k] for k in AMD]
+    steps = []
+    if profile["bootstrap"]:
+        steps.append(("bootstrap", "https://pypi.org/simple", profile["bootstrap"]))
+    steps.append(("pytorch", index, wheels))
+    steps.append(("extras", "https://pypi.org/simple", item["packages"] + item.get(platform, [])))
+    for _, _, specs in steps:
+        for spec in specs:
+            if not (
+                re.fullmatch(r"[a-zA-Z0-9_.-]+(?:\[[a-z0-9,-]+\])?[a-z0-9+.,=<>!]*", spec)
+                or re.fullmatch(
+                    r"unsloth\[amd\] @ git\+https://github.com/unslothai/unsloth\.git@[a-f0-9]{40}", spec
+                )
+            ):
+                raise ValueError("Invalid package or unpinned VCS input")
+    return steps
+
+
+def render(data, book, platform, tests):
+    item = data["playbooks"][book]
+    ids = [t.id for t in tests]
+    for key in ("create-venv", "install-pytorch", "install-deps"):
+        if ids.count(key) != 1:
+            raise ValueError(f"Expected one {key} in {book}/{platform}")
+    create, base, extras = [ids.index(k) for k in ("create-venv", "install-pytorch", "install-deps")]
+    if not create < base < extras or "system-site-packages" in tests[create].code:
+        raise ValueError("Pilot requires a fresh, isolated venv")
+    venv = item["venv"]
+    if not re.fullmatch(r"[a-z0-9-]+", venv) or ("-m venv " + venv) not in tests[create].code:
+        raise ValueError("Unexpected venv")
+    for i in (base, extras):
+        if not tests[i].setup or venv not in tests[i].setup or tests[i].workdir:
+            raise ValueError("Wrong installer interpreter")
+    steps = commands(data, book, platform)
+
+    def line(step):
+        _, index, reqs = step
+        return (
+            "python -m pip install --index-url " + index + " " + " ".join('"' + spec + '"' for spec in reqs)
+        )
+
+    tests[base].code = "\n".join(line(s) for s in steps[:-1])
+    tests[extras].code = line(steps[-1])
+    return tests
+
+
+def describe(data, book, platform, tests, path):
+    if platform not in PLATFORMS or book not in BOOKS:
+        raise ValueError("Outside pilot scope")
+    item = data["playbooks"][book]
+    # Provisioning may extend timeouts. The executable steps must still match.
+    payload = [
+        {k: v for k, v in dataclasses.asdict(t).items() if k not in ("line_number", "timeout", "hidden")}
+        for t in tests
+    ]
+    files = [
+        str(path.relative_to(ROOT) / "assets").replace("\\", "/"),
+        str(path.relative_to(ROOT) / "playbook.json").replace("\\", "/"),
+        "playbooks/dependencies/assets",
+        ".github/scripts/run_playbook_tests.py",
+        ".github/scripts/stack_pilot.py",
+        ".github/scripts/stack_runtime.py",
+        ".github/scripts/stack_probe.py",
+        ".github/scripts/stack_evidence.py",
+        ".github/orchestrai-config.yml",
+    ]
+    source = git("ls-tree", "-r", "HEAD", "--", *files)
+    return {
+        "book": book,
+        "os": platform,
+        "device": data["device"],
+        "locale": data["locale"],
+        "profile": item["profile"],
+        "inputs": digest([payload, source, item, data["profiles"][item["profile"]]]),
+        "steps": [t.id for t in tests],
+        "commands": [t.code for t in tests if t.id in ("install-pytorch", "install-deps")],
+    }
+
+
+def plan():
+    import run_playbook_tests as runner
+
+    data = intent()
+    rows = []
+    for book in BOOKS:
+        path = runner.find_playbook_path(book, ROOT)
+        metadata = json.loads((path / "playbook.json").read_text(encoding="utf-8"))
+        for platform in PLATFORMS:
+            if platform not in metadata["tested_platforms"].get(data["device"], []):
+                raise ValueError(f"Pilot lost target {book}/{platform}")
+            with contextlib.redirect_stdout(io.StringIO()):
+                tests = runner.extract_tests(path / "README.md", platform, data["device"], repo_root=ROOT)
+            render(data, book, platform, tests)
+            rows.append(describe(data, book, platform, tests, path))
+    return {
+        "schema": 1,
+        "repository": REPO,
+        "commit": git("rev-parse", "HEAD"),
+        "intent": digest(data),
+        "targets": rows,
+    }
+
+
+def check_dispatch():
+    if (
+        os.environ.get("GITHUB_REPOSITORY") != REPO
+        or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+    ):
+        raise ValueError("Only manual dispatch on the source repository is supported")
+    if os.environ.get("GITHUB_SHA") != git("rev-parse", "HEAD"):
+        raise ValueError("Source mismatch")
+    if os.environ.get("PILOT_MODE") == "record":
+        if os.environ.get("PLAYBOOK_REF_INPUT", "main") not in ("", "main", os.environ["GITHUB_SHA"]):
+            raise ValueError("Record mode always tests the workflow commit")
+        books = os.environ.get("PLAYBOOK_INPUT", "").split(",")
+        if (
+            not set(books) <= set(BOOKS)
+            or len(books) != len(set(books))
+            or os.environ.get("DEVICES") != "halo"
+            or os.environ.get("PLATFORMS") not in PLATFORMS
+            or os.environ.get("LOCALE")
+            or os.environ.get("MACHINES", "1") != "1"
+        ):
+            raise ValueError("Use explicit pilot IDs, halo, one OS, English and one machine")
+
+
+def validate_scope(batches):
+    requested = os.environ["PLAYBOOK_INPUT"].split(",")
+    if len(batches) != 1:
+        raise ValueError("Pilot requires exactly one eligible batch")
+    batch = batches[0]
+    if (
+        batch["platform"] != os.environ["PLATFORMS"]
+        or batch["arch"] != "halo"
+        or batch.get("covered")
+        or sorted(batch["playbooks"]) != sorted(requested)
+    ):
+        raise ValueError("Dispatched targets differ from the requested pilot scope")
+
+
+def dispatch_id():
+    return f"stack-pilot/record/{os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dispatch", action="store_true")
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    if args.dispatch:
+        check_dispatch()
+        if os.environ.get("PILOT_MODE") == "record":
+            validate_scope(json.loads(os.environ["PILOT_BATCHES"]))
+    doc = plan()
+    args.out.parent.mkdir(exist_ok=True, parents=True)
+    args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    for target in doc["targets"]:
+        print(target["book"], target["os"], target["inputs"][:12], len(target["steps"]), "planned steps")

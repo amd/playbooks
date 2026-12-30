@@ -1,0 +1,170 @@
+# Copyright Advanced Micro Devices, Inc.
+#
+# SPDX-License-Identifier: MIT
+
+import contextlib
+import copy
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import venv
+from pathlib import Path
+from unittest.mock import patch
+
+import orchestrai_trigger as trigger
+import run_playbook_tests as runner
+import stack_evidence as evidence
+import stack_pilot as pilot
+import stack_runtime as runtime
+
+
+class PilotEvidence(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.plan = pilot.plan()
+        cls.target = cls.plan["targets"][0]
+        cls.dispatch = "stack-pilot/record/123/1"
+
+    def setUp(self):
+        profile = pilot.intent()["profiles"]["shared"]
+        self.record = {
+            "schema": 1,
+            "commit": self.plan["commit"],
+            "intent": self.plan["intent"],
+            "inputs": self.target["inputs"],
+            "os": "linux",
+            "device": "halo",
+            "book": pilot.BOOKS[0],
+            "dispatch": self.dispatch,
+            "locale": "",
+            "wheels": {k: "a" * 64 for k in pilot.AMD},
+            "steps": [[s, "pass"] for s in self.target["steps"]],
+            "runtime": {
+                "abi": "cpython-312",
+                "python": "3.12.1",
+                "kernel": "6.8",
+                "os": "linux",
+                "gfx": "gfx1151",
+                "hip": "10.2.0",
+                "driver": "amdgpu-6.8",
+                "duplicates": [],
+                "venv": True,
+                "gpu_ok": True,
+                "consistent": True,
+                "git": {},
+                "packages": {
+                    **{k: profile[k] for k in pilot.AMD},
+                    "transformers": "5.10.1",
+                    "fsspec": "2025.9.0",
+                },
+            },
+        }
+        self.test = {
+            "group": "playbook-" + pilot.BOOKS[0],
+            "job_id": "j1",
+            "execution_id": "e1",
+            "flaky": False,
+            "attempt": 1,
+            "outcome": "passed",
+        }
+
+    def collect(self, record, **changes):
+        log = {
+            "run_id": "r1",
+            "job_id": "j1",
+            "stream": "stdout",
+            "log": "noise\n" + "\n".join(evidence.frames(record)),
+        }
+        with (
+            patch.object(trigger, "control_plane", return_value={}),
+            patch.object(trigger, "api", return_value=log),
+        ):
+            return evidence.collect("r1", {**self.test, **changes}, self.plan, self.target, self.dispatch)
+
+    def test_partial_retry_and_foreign_evidence(self):
+        self.assertTrue(self.collect(self.record)["verified"])
+        for k, v in (("flaky", True), ("outcome", "failed"), ("outcome", "skipped")):
+            self.assertFalse(self.collect(self.record, **{k: v})["verified"])
+        for k, v in (
+            ("inputs", "stale"),
+            ("commit", "other"),
+            ("dispatch", "other"),
+            ("steps", []),
+            ("device", "halo_box"),
+            ("locale", "zh-CN"),
+        ):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                self.collect({**self.record, k: v})
+        with self.assertRaises(ValueError):
+            self.collect(self.record, job_id="j2")
+        self.record["steps"][-1][1] = "skip"
+        self.assertFalse(self.collect(self.record)["verified"])
+
+    def test_wrong_hip_and_duplicate(self):
+        for k, v in (
+            ("gfx", "gfx1100"),
+            ("hip", ""),
+            ("duplicates", ["torch"]),
+            ("gpu_ok", False),
+            ("consistent", False),
+            ("venv", False),
+        ):
+            r = copy.deepcopy(self.record)
+            r["runtime"][k] = v
+            self.assertFalse(self.collect(r)["verified"])
+
+    def test_invalid_frames_and_no_private_fields(self):
+        self.record["runtime"]["url"] = "https://private.invalid"
+        self.record["unexpected"] = "private"
+        self.assertNotIn("private", json.dumps(self.collect(self.record)))
+        frame = evidence.frames(self.record)[0]
+        for bad in ("", frame + "\n" + frame, frame[:-4], frame.replace("0/1", "1/1")):
+            with self.assertRaises((ValueError, evidence.zlib.error)):
+                evidence.decode(bad)
+        with self.assertRaises(ValueError):
+            evidence.project({**self.record["runtime"], "driver": "C:/private/file"})
+
+    def test_one_batch_and_exact_coverage(self):
+        env = {"PLAYBOOK_INPUT": ",".join(pilot.BOOKS), "PLATFORMS": "linux"}
+        batch = {"playbooks": list(pilot.BOOKS), "arch": "halo", "platform": "linux"}
+        with patch.dict(os.environ, env):
+            pilot.validate_scope([batch])
+            for bad in (
+                [],
+                [batch, batch],
+                [{**batch, "playbooks": pilot.BOOKS[:-1]}],
+                [{**batch, "arch": "halo_box"}],
+                [{**batch, "platform": "windows"}],
+            ):
+                with self.assertRaises(ValueError):
+                    pilot.validate_scope(bad)
+
+    def test_real_interpreter_round_trip_without_torch(self):
+        platform = "windows" if sys.platform == "win32" else "linux"
+        path = runner.find_playbook_path(pilot.BOOKS[0])
+        with contextlib.redirect_stdout(io.StringIO()):
+            tests = runner.extract_tests(path / "README.md", platform, "halo")
+        env = {
+            "PLAYBOOK_REF": self.dispatch,
+            "PLAYBOOK_REPO": pilot.SOURCE,
+            "PLAYBOOK_SHA": self.plan["commit"],
+        }
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
+            directory = Path(tmp)
+            with patch.object(pilot, "describe", return_value=self.target):
+                rec = runtime.Recording(pilot.BOOKS[0], platform, "halo", "", directory, tests)
+            self.assertIn("PIP_CONSTRAINT", rec.env)
+            self.assertIn("--report", next(t.code for t in tests if t.id == "install-deps"))
+            venv.create(rec.venv, with_pip=True)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertTrue(rec.finish([runner.TestResult("create-venv", True, 0, "", "", 0)], directory))
+            record = evidence.decode(out.getvalue())
+            self.assertEqual(record, json.loads((directory / "bom.json").read_text()))
+            self.assertTrue(record["runtime"]["venv"])
+            self.assertFalse(record["runtime"]["gpu_ok"])
+            self.assertIn("pip", record["runtime"]["packages"])
+            self.assertNotIn(tmp, json.dumps(record))
