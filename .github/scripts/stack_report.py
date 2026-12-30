@@ -17,18 +17,21 @@ def report(plan, requested, platform, dispatch, root):
     if not requested or len(targets) != len(requested) or set(targets) != set(requested):
         raise ValueError("Empty, unknown or duplicated pilot selection")
     files = list(root.rglob("batch.json"))
-    if len(files) != 1:
-        raise ValueError("Expected exactly one pilot batch artifact")
-    rows = json.loads(files[0].read_text(encoding="utf-8"))
-    if sorted(r["playbook"] for r in rows) != sorted(targets):
-        raise ValueError("Missing, extra or duplicated playbook result")
+    if len(files) > 1:
+        raise ValueError("More than one pilot batch artifact")
+    rows = json.loads(files[0].read_text(encoding="utf-8")) if files else []
+    received = [r["playbook"] for r in rows]
+    if len(set(received)) != len(rows) or set(received) - set(targets):
+        raise ValueError("Extra or duplicated playbook result")
+    for missing in sorted(set(targets) - set(received)):
+        rows.append({"playbook": missing, "arch": "halo", "platform": platform, "outcome": "MISSING"})
     entries = []
     executions = set()
     for row in rows:
         key = row["playbook"]
         if row["arch"] != "halo" or row["platform"] != platform or row.get("locale") or row.get("covered_by"):
             raise ValueError("Result did not execute on the intended target")
-        path = files[0].parent / key / "bom.json"
+        path = files[0].parent / key / "bom.json" if files else None
         entry = {
             "playbook": key,
             "device": "halo",
@@ -37,7 +40,9 @@ def report(plan, requested, platform, dispatch, root):
             "inputs": targets[key]["inputs"],
             "status": "unverified",
         }
-        if path.is_file():
+        if row["outcome"] == "MISSING":
+            entry["reason"] = "missing_result"
+        elif path and path.is_file():
             raw = json.loads(path.read_text(encoding="utf-8"))
             verified = evidence.validate(raw, plan, targets[key], dispatch)
             execution = raw["run_id"], raw["execution_id"]

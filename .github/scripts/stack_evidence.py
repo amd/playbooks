@@ -106,6 +106,7 @@ def validate(record, plan, target, dispatch):
         and runtime["os"] == target["os"]
         and runtime["venv"]
         and runtime["abi"]
+        and runtime["python"]
         and runtime["driver"]
         and runtime["hip"]
         and runtime["gpu_ok"]
@@ -115,6 +116,13 @@ def validate(record, plan, target, dispatch):
         and not any(n.startswith("nvidia-") for n in pkgs)
         and all(pkgs.get(k) == profile[k] for k in pilot.AMD)
         and "transformers" in pkgs
+        and (
+            target["profile"] != "shared"
+            or all(
+                pkgs.get(k) == pilot.stack_build.VERSION and k in wheels
+                for k in ("rocm", "rocm-sdk-core", "rocm-sdk-libraries", "rocm-sdk-device-gfx1151")
+            )
+        )
         and all(k in wheels for k in pilot.AMD)
         and (
             target["profile"] != "unsloth"
@@ -124,9 +132,10 @@ def validate(record, plan, target, dispatch):
     )
     item = data["playbooks"][target["book"]]
     for spec in item["packages"] + item.get(target["os"], []) + profile["bootstrap"]:
+        name = re.split(r"[\[ <>=!]", spec, maxsplit=1)[0].replace("_", "-").lower()
+        complete = complete and name in pkgs
         if "==" in spec:
-            name, version = spec.split("==")
-            complete = complete and pkgs.get(name) == version
+            complete = complete and pkgs.get(name) == spec.split("==")[1]
     return {**expected, "steps": statuses, "runtime": runtime, "wheels": wheels, "verified": bool(complete)}
 
 

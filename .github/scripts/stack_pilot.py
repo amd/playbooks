@@ -15,6 +15,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import stack_build
+
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "amd/playbooks"
 SOURCE = "https://github.com/" + REPO
@@ -103,7 +105,14 @@ def render(data, book, platform, tests):
             "python -m pip install --index-url " + index + " " + " ".join('"' + spec + '"' for spec in reqs)
         )
 
-    tests[base].code = "\n".join(line(s) for s in steps[:-1])
+    base_lines = [line(s) for s in steps[:-1]]
+    if item["profile"] == "shared":
+        if not data["profiles"]["shared"]["torch"].endswith("+rocm" + stack_build.VERSION):
+            raise ValueError("The shared stack needs a matching, hash-pinned ROCm source build")
+        dest = venv + "/pilot-wheels"
+        base_lines.insert(0, "python ../../../../.github/scripts/stack_build.py --out " + dest)
+        base_lines[-1] += f' "{dest}/{stack_build.WHEEL}"'
+    tests[base].code = "\n".join(base_lines)
     tests[extras].code = line(steps[-1])
     return tests
 
@@ -125,6 +134,7 @@ def describe(data, book, platform, tests, path):
         ".github/scripts/stack_pilot.py",
         ".github/scripts/stack_runtime.py",
         ".github/scripts/stack_probe.py",
+        ".github/scripts/stack_build.py",
         ".github/scripts/stack_evidence.py",
         ".github/orchestrai-config.yml",
     ]

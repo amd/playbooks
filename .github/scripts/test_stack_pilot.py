@@ -27,6 +27,16 @@ class Plans(unittest.TestCase):
             else:
                 self.assertLess(base.index("fsspec=="), base.index("torch["))
                 self.assertIn("rocm10.2", base)
+                self.assertIn("rocm-10.2.0-py3-none-any.whl", base)
+                self.assertIn("stack_build.py", base)
+                import run_playbook_tests as runner
+
+                path = (
+                    runner.find_playbook_path(t["book"])
+                    / "assets"
+                    / "../../../../.github/scripts/stack_build.py"
+                )
+                self.assertEqual(path.resolve(), pilot.ROOT / ".github/scripts/stack_build.py")
             if t["book"] == "pytorch-finetuning":
                 self.assertEqual("bitsandbytes" in extras, t["os"] == "linux")
 

@@ -29,6 +29,10 @@ def inspect():
             vcs = json.loads(direct).get("vcs_info", {})
             if vcs.get("vcs") == "git" and re.fullmatch("[0-9a-f]{40}", vcs.get("commit_id", "")):
                 git[name] = vcs["commit_id"]
+    cfg = Path(sys.prefix) / "pyvenv.cfg"
+    isolated = cfg.is_file() and re.search(
+        r"(?im)^include-system-site-packages\s*=\s*false\s*$", cfg.read_text(encoding="utf-8")
+    )
     result = {
         "python": platform.python_version(),
         "abi": sys.implementation.cache_tag,
@@ -41,7 +45,7 @@ def inspect():
         "gfx": "",
         "gpu_ok": False,
         "driver": "",
-        "venv": sys.prefix != sys.base_prefix,
+        "venv": sys.prefix != sys.base_prefix and bool(isolated),
         "consistent": subprocess.run(
             [sys.executable, "-I", "-m", "pip", "check"], capture_output=True, timeout=60, check=False
         ).returncode
@@ -66,6 +70,8 @@ def inspect():
     try:
         import torch
 
+        if not Path(torch.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
+            raise ValueError("torch imported from outside the isolated venv")
         result["hip"] = torch.version.hip or ""
         if result["hip"] and torch.cuda.is_available():
             result["gfx"] = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]

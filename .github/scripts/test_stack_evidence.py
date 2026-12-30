@@ -18,6 +18,7 @@ import orchestrai_trigger as trigger
 import run_playbook_tests as runner
 import stack_evidence as evidence
 import stack_pilot as pilot
+import stack_replay
 import stack_report
 import stack_runtime as runtime
 
@@ -41,7 +42,16 @@ class PilotEvidence(unittest.TestCase):
             "book": pilot.BOOKS[0],
             "dispatch": self.dispatch,
             "locale": "",
-            "wheels": {k: "a" * 64 for k in pilot.AMD},
+            "wheels": {
+                k: "a" * 64
+                for k in (
+                    *pilot.AMD,
+                    "rocm",
+                    "rocm-sdk-core",
+                    "rocm-sdk-libraries",
+                    "rocm-sdk-device-gfx1151",
+                )
+            },
             "steps": [[s, "pass"] for s in self.target["steps"]],
             "runtime": {
                 "abi": "cpython-312",
@@ -59,6 +69,14 @@ class PilotEvidence(unittest.TestCase):
                 "packages": {
                     **{k: profile[k] for k in pilot.AMD},
                     "transformers": "5.10.1",
+                    "safetensors": "0.6.2",
+                    "accelerate": "1.0",
+                    **{
+                        k: "10.2.0"
+                        for k in ("rocm", "rocm-sdk-core", "rocm-sdk-libraries", "rocm-sdk-device-gfx1151")
+                    },
+                    "sentencepiece": "1.0",
+                    "protobuf": "1.0",
                     "fsspec": "2025.9.0",
                 },
             },
@@ -102,6 +120,24 @@ class PilotEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.collect(self.record, job_id="j2")
         self.record["steps"][-1][1] = "skip"
+        self.assertFalse(self.collect(self.record)["verified"])
+
+    def test_only_complete_first_pass_wheels_can_be_replayed(self):
+        row = self.collect(self.record)
+        with self.assertRaises(ValueError):
+            stack_replay.draft(row, self.plan, self.dispatch)
+        row["wheels"] = {k: "a" * 64 for k in row["runtime"]["packages"]}
+        draft = stack_replay.draft(row, self.plan, self.dispatch)
+        self.assertEqual(draft["wheels"]["torch"], [row["runtime"]["packages"]["torch"], "a" * 64])
+        for mark in ({"native_pass": False}, {"flaky": True}, {"attempt": 2}, {"execution_id": ""}):
+            with self.assertRaises(ValueError):
+                stack_replay.draft({**row, **mark}, self.plan, self.dispatch)
+        row["runtime"]["git"]["accelerate"] = "a" * 40
+        with self.assertRaises(ValueError):
+            stack_replay.draft(row, self.plan, self.dispatch)
+
+    def test_all_direct_dependencies_are_present(self):
+        del self.record["runtime"]["packages"]["accelerate"]
         self.assertFalse(self.collect(self.record)["verified"])
 
     def test_wrong_hip_and_duplicate(self):
@@ -162,7 +198,11 @@ class PilotEvidence(unittest.TestCase):
                 {"outcome": "FAILED"},
             ):
                 self.assertEqual(run([{**row, **changes}]), "unverified")
-            for rows in ([], [row, row], [{**row, "arch": "halo_box"}], [{**row, "covered_by": book}]):
+            self.assertEqual(run([]), "unverified")
+            batch.unlink()
+            result = stack_report.report(self.plan, [book], "linux", self.dispatch, root)
+            self.assertEqual(result["entries"][0]["reason"], "missing_result")
+            for rows in ([row, row], [{**row, "arch": "halo_box"}], [{**row, "covered_by": book}]):
                 with self.assertRaises(ValueError):
                     run(rows)
             bom.write_text(json.dumps({**raw, "dispatch": "old"}))

@@ -126,6 +126,29 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  stack-build:
+    if: inputs.stack_mode == 'plan'
+    name: Rebuild ROCm twice (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -X utf8 .github/scripts/stack_build.py --out pilot-wheels --verify-repeat
+      - name: Exercise offline replay on Windows
+        if: runner.os == 'Windows'
+        run: python -X utf8 -m unittest discover -s .github/scripts -p 'test_stack_replay.py' -v
+
   detect-and-trigger:
     name: Detect & Trigger
     runs-on: ${{ vars.ORCHESTRAI_CONTROL_RUNNER || 'ubuntu-latest' }}
@@ -755,7 +778,7 @@ jobs:
 
   test-gate:
     name: Test Gate (Required)
-    needs: [detect-and-trigger, test-batches, playbook-results]
+    needs: [detect-and-trigger, test-batches, playbook-results, stack-build]
     if: always()
     runs-on: ${{ vars.ORCHESTRAI_CONTROL_RUNNER || 'ubuntu-latest' }}
     steps:
@@ -763,6 +786,9 @@ jobs:
         run: |
           echo "detect-and-trigger: ${{ needs.detect-and-trigger.result }}"
           echo "batches:            ${{ needs.test-batches.result }}"
+          if [ "${{ inputs.stack_mode == 'plan' }}" = true ] && [ "${{ needs.stack-build.result }}" != success ]; then
+            echo "::error::Pilot build checks failed"; exit 1
+          fi
           # A failure or cancellation in detect/matrix/trigger skips the batch
           # jobs, so require success here rather than checking only "failure".
           if [ "${{ needs.detect-and-trigger.result }}" != "success" ]; then

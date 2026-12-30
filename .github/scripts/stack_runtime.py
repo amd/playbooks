@@ -16,7 +16,7 @@ import stack_evidence as evidence
 import stack_pilot as pilot
 
 
-def wheel_hashes(reports):
+def wheel_hashes(reports, installed):
     wheels = {}
     for path in reports:
         if not path.is_file():
@@ -25,7 +25,11 @@ def wheel_hashes(reports):
             name = re.sub(r"[-_.]+", "-", item["metadata"]["name"]).lower()
             info = item.get("download_info", {})
             sha = info.get("archive_info", {}).get("hashes", {}).get("sha256")
-            if sha and info.get("url", "").split("?")[0].endswith(".whl"):
+            if (
+                sha
+                and info.get("url", "").split("?")[0].endswith(".whl")
+                and item["metadata"]["version"] == installed.get(name)
+            ):
                 wheels[name] = sha
             else:
                 wheels.pop(name, None)
@@ -79,6 +83,9 @@ class Recording:
                 continue
             lines = []
             for line in test.code.splitlines():
+                if not line.startswith("python -m pip install "):
+                    lines.append(line)
+                    continue
                 dest = Path(self.tmp.name) / f"report-{len(self.reports)}.json"
                 self.reports.append(dest)
                 lines.append(f'{line} --report "{dest}"')
@@ -92,7 +99,6 @@ class Recording:
             "runtime": {},
         }
         try:
-            record["wheels"] = wheel_hashes(self.reports)
             if self.python.is_file():
                 out = subprocess.run(
                     [str(self.python), "-I", str(Path(__file__).with_name("stack_probe.py"))],
@@ -101,6 +107,7 @@ class Recording:
                     check=True,
                 )
                 record["runtime"] = evidence.project(json.loads(out.stdout.splitlines()[-1]))
+                record["wheels"] = wheel_hashes(self.reports, record["runtime"]["packages"])
         except (ValueError, KeyError, IndexError, OSError, subprocess.SubprocessError) as exc:
             print("Stack evidence incomplete:", type(exc).__name__)
         finally:
