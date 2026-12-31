@@ -93,6 +93,17 @@ def commands(data, book, platform):
 
 def render(data, book, platform, tests):
     item = data["playbooks"][book]
+    # Linux provisioning extends test timeouts with a global README rewrite.
+    # It also changes Python inside the three training blocks. Restore only
+    # the original committed code before hashing AND executing it. The outer
+    # step budgets can still be longer on the machine.
+    if book == "pytorch-finetuning" and platform == "linux":
+        training = {"quick-train-lora", "quick-train-qlora", "quick-train-full-finetuning"}
+        for test in tests:
+            if test.id in training and "], timeout=1200)" in test.code:
+                original = test.code.replace("], timeout=1200)", "], timeout=600)")
+                if original in git("show", f"HEAD:playbooks/supplemental/{book}/README.md"):
+                    test.code = original
     ids = [t.id for t in tests]
     for key in ("create-venv", "install-pytorch", "install-deps"):
         if ids.count(key) != 1:

@@ -2,7 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 
+import contextlib
+import io
 import os
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -39,6 +42,40 @@ class Plans(unittest.TestCase):
                 self.assertEqual(path.resolve(), pilot.ROOT / ".github/scripts/stack_build.py")
             if t["book"] == "pytorch-finetuning":
                 self.assertEqual("bitsandbytes" in extras, t["os"] == "linux")
+
+    def test_linux_timeout_patch_restores_only_committed_training_code(self):
+        import run_playbook_tests as runner
+
+        data = pilot.intent()
+        book = "pytorch-finetuning"
+        root = runner.find_playbook_path(book, pilot.ROOT)
+        read = Path.read_text
+
+        def lab_read(path, *args, **kwargs):
+            text = read(path, *args, **kwargs)
+            return text.replace("timeout=600", "timeout=1200") if path.suffix == ".md" else text
+
+        def extract():
+            with contextlib.redirect_stdout(io.StringIO()):
+                return runner.extract_tests(root / "README.md", "linux", "halo", repo_root=pilot.ROOT)
+
+        control = pilot.render(data, book, "linux", extract())
+        with patch.object(Path, "read_text", lab_read):
+            patched = extract()
+        self.assertEqual(sum("], timeout=1200)" in test.code for test in patched), 3)
+        pilot.render(data, book, "linux", patched)
+        self.assertEqual([t.code for t in control], [t.code for t in patched])
+        self.assertEqual(next(t.timeout for t in patched if t.id == "quick-train-lora"), 1200)
+
+        def inputs(tests):
+            return pilot.describe(data, book, "linux", tests, root)["inputs"]
+
+        self.assertEqual(inputs(control), inputs(patched))
+        train = next(t for t in patched if t.id == "quick-train-lora")
+        train.code = train.code.replace("train_lora.py", "other.py").replace("timeout=600", "timeout=1200")
+        pilot.render(data, book, "linux", patched)
+        self.assertIn("timeout=1200", train.code)
+        self.assertNotEqual(inputs(control), inputs(patched))
 
     def test_wrong_source_or_ambiguous_selector(self):
         env = {
