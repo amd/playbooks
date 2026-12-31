@@ -2,7 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 
+import io
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import stack_frozen as frozen
 import stack_pilot as pilot
@@ -31,6 +35,22 @@ class Frozen(unittest.TestCase):
                 if control["wheels"].get(k) != update["wheels"].get(k)
             }
             self.assertTrue(delta and delta <= set(pilot.AMD_WHEELS))
+
+    @patch("platform.system", return_value="Linux")
+    @patch("platform.machine", return_value="x86_64")
+    def test_linux_bootstrap_fails_closed_before_extraction(self, machine, system):
+        data, lock = frozen.select(pilot.BOOKS[0], "linux", "current")
+        self.assertEqual(lock["python"], frozen.LINUX_PYTHON)
+        with tempfile.TemporaryDirectory() as tmp, patch("urllib.request.urlopen") as fetch:
+            root = Path(tmp) / "cpython"
+            with self.assertRaisesRegex(ValueError, "No pinned Linux interpreter"):
+                frozen.create_linux_venv(data, {**lock, "python": "3.12.3"}, root)
+            fetch.assert_not_called()
+            fetch.return_value = io.BytesIO(b"wrong archive")
+            with self.assertRaisesRegex(ValueError, "Package source changed"):
+                frozen.create_linux_venv(data, lock, root)
+            fetch.assert_called_once_with(frozen.LINUX_URL, timeout=90)
+            self.assertFalse((root / "bin").exists())
 
     def test_partial_wrong_and_unrelated_inventory(self):
         _, lock = frozen.select(pilot.BOOKS[0], "linux", "current")

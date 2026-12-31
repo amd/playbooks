@@ -10,9 +10,12 @@ No version has been promoted.
 | pytorch-finetuning | Same base, separate dependencies | Unverified | Unverified |
 | unsloth-llms-finetuning | Isolated ROCm 7.14.0 and a fixed Git revision | Unverified | Unverified |
 
-The [first branch hardware request](https://github.com/amd/playbooks/actions/runs/52684720683)
-was refused before allocation (`403 no_matching_rule`). The branch needs a trusted
-dispatch path to collect lab results. The pilot does not change trust settings.
+The [first authorized Linux run](https://github.com/amd/playbooks/actions/runs/52842344279)
+stopped before installing PyTorch because the lab image supplied Python 3.12.3.
+Linux record and replay jobs now use a temporary, SHA-256-verified CPython build
+from actions/python-versions for Ubuntu 24.04 x86-64. The pilot verifies Python
+3.12.16 and pip 25.0.1 against the hosted lock before installing any packages.
+The system interpreter and ordinary playbook environments stay unchanged.
 Other devices, translations and Halo Box are outside this coverage.
 
 ## Try it without hardware

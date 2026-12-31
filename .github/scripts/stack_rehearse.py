@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Exercise the actual runner's two installation steps without a lab or GPU claim."""
+"""Exercise the pilot installation steps without a lab or GPU claim."""
 
 import argparse
 import contextlib
@@ -20,7 +20,6 @@ import stack_evidence as evidence
 import stack_frozen as frozen
 import stack_install
 import stack_pilot as pilot
-import stack_replay as replay
 from stack_runtime import Recording
 
 
@@ -38,7 +37,12 @@ def check(target, lane, cache):
         rec = Recording(book, system, "halo", "", path, tests, workspace=work)
         if rec.record["inputs"] != target["inputs"]:
             raise ValueError("Runner and controller disagree on executable inputs")
-        venv.create(folder, with_pip=True)
+        if system == "linux":
+            (create,) = [test for test in tests if test.id == "create-venv"]
+            if not runner.run_test(create, work, work, rec.env).success:
+                raise ValueError("Failed to create the locked Linux venv")
+        else:
+            venv.create(folder, with_pip=True)
         results = []
         for test in tests:
             if test.id not in ("install-pytorch", "install-deps"):
@@ -63,6 +67,9 @@ def check(target, lane, cache):
                 places = [f"{name}:{line}" for name, line in frames if name.startswith("stack_")]
                 raise RuntimeError(f"{test.id} failed ({reason}, exit {result.exit_code}, frames {places})")
             results.append(result)
+        # finish() releases the private interpreter as well as the wheel reports.
+        if not rec.probe("-c", stack_install.TENSOR).strip().endswith(b"ok"):
+            raise ValueError("CPU tensor check failed")
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream):
             complete = rec.finish(results, work)
@@ -77,8 +84,6 @@ def check(target, lane, cache):
             or row["steps"] != [["install-pytorch", "pass"], ["install-deps", "pass"]]
         ):
             raise ValueError("Incomplete or mismatched package evidence")
-        if not replay.run(folder, "-c", stack_install.TENSOR).strip().endswith(b"ok"):
-            raise ValueError("CPU tensor check failed")
         return {
             "book": book,
             "os": system,

@@ -6,15 +6,26 @@
 
 import argparse
 import json
+import os
 import platform
 import re
+import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import stack_pilot as pilot
 
 LOCK = pilot.ROOT / "stack/hosted-lock.json"
 LANES = ("current", "candidate")
+# The hosted Linux interpreter includes the lock's exact ensurepip seed.
+LINUX_PYTHON = "3.12.16"
+LINUX_URL = (
+    "https://github.com/actions/python-versions/releases/download/"
+    "3.12.16-40260402378/python-3.12.16-linux-24.04-x64.tar.gz"
+)
+LINUX_SHA256 = "dec61ed20cd3e71143f1642ef9966945dea8ae4f3e96b306205a710da4f2191a"
+
 # These names reproduce the measured base digest from the hosted run. The
 # generator refuses to infer membership from a coincidental version match.
 BASE = {
@@ -233,6 +244,30 @@ def prepare(data, lock, house):
         raise ValueError(f"Rebuilt or downloaded wheel changed: {changed}")
 
 
+def create_linux_venv(data, lock, root):
+    """Keep the Python distribution private to this recording, including its shared library."""
+    if (platform.system(), platform.machine(), lock["os"], lock["python"]) != (
+        "Linux", "x86_64", "linux", LINUX_PYTHON
+    ):
+        raise ValueError("No pinned Linux interpreter for this target")
+    folder = Path(data["playbooks"][lock["book"]]["venv"])
+    if not re.fullmatch(r"[a-z0-9-]+", str(folder)) or folder.exists() or folder.is_symlink():
+        raise ValueError("Expected a new pilot venv")
+    root.mkdir()
+    archive = root / "python.tar.gz"
+    pilot.stack_build.download_verified(LINUX_URL, archive, LINUX_SHA256, 96 * 1024 * 1024)
+    with tarfile.open(archive, "r:gz") as bundle:
+        bundle.extractall(root, filter="data")
+    subprocess.run([root / "bin/python3.12", "-I", "-m", "venv", folder], check=True)
+    seed = subprocess.check_output(
+        [folder / "bin/python", "-I", "-c", "import platform, pip; print(platform.python_version(), pip.__version__)"],
+        text=True,
+    ).split()
+    if seed != [lock["python"], lock["pip"]]:
+        raise ValueError(f"Python and pip do not match the hosted lock: {seed}")
+    print(f"Created isolated venv with Python {seed[0]} and pip {seed[1]}")
+
+
 def install(data, lock, part, house, report):
     import stack_replay as replay
 
@@ -242,7 +277,11 @@ def install(data, lock, part, house, report):
         or platform.python_version() != lock["python"]
         or platform.system().lower() != lock["os"]
     ):
-        raise ValueError("Expected a clean venv with the recorded OS and Python version")
+        raise ValueError(
+            f"Expected a clean venv with {lock['os']} CPython {lock['python']}, "
+            f"got {platform.system()} {sys.implementation.cache_tag} {platform.python_version()} "
+            f"(venv={sys.prefix != sys.base_prefix})"
+        )
     if part == "base":
         house.mkdir(exist_ok=True)
         prepare(data, lock, house)
@@ -264,6 +303,9 @@ def main():
     generate.add_argument("root", type=Path)
     generate.add_argument("--run", type=int, required=True)
     generate.add_argument("--out", type=Path, required=True)
+    create = modes.add_parser("linux-venv")
+    create.add_argument("book", choices=pilot.BOOKS)
+    create.add_argument("lane", choices=LANES)
     stage = modes.add_parser("install")
     stage.add_argument("book", choices=pilot.BOOKS)
     stage.add_argument("system", choices=pilot.PLATFORMS)
@@ -274,6 +316,10 @@ def main():
     args = parser.parse_args()
     if args.action == "export":
         write_lock(export(args.root, args.run), args.out)
+        return
+    if args.action == "linux-venv":
+        data, lock = select(args.book, "linux", args.lane)
+        create_linux_venv(data, lock, Path(os.environ["PILOT_PYTHON_ROOT"]))
         return
     data, lock = select(args.book, args.system, args.lane)
     house = args.wheelhouse or Path(sys.prefix) / "pilot-wheels"

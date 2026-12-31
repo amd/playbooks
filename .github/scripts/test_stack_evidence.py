@@ -316,6 +316,15 @@ class PilotEvidence(unittest.TestCase):
             with patch.object(pilot, "describe", return_value=self.target):
                 rec = runtime.Recording(pilot.BOOKS[0], platform, "halo", "", directory, tests)
             self.assertIn("PIP_CONSTRAINT", rec.env)
+            create = next(t.code for t in tests if t.id == "create-venv")
+            if platform == "linux":
+                self.assertIn(f"stack_frozen.py linux-venv {pilot.BOOKS[0]} current", create)
+                root = Path(rec.env["PILOT_PYTHON_ROOT"])
+                self.assertEqual(root.parent, Path(rec.tmp.name).resolve())
+                self.assertEqual(rec.env["LD_LIBRARY_PATH"].split(os.pathsep)[0], str(root / "lib"))
+            else:
+                self.assertNotIn("linux-venv", create)
+                self.assertNotIn("LD_LIBRARY_PATH", rec.env)
             self.assertIn("--report", next(t.code for t in tests if t.id == "install-deps"))
             venv.create(rec.venv, with_pip=True)
             out = io.StringIO()

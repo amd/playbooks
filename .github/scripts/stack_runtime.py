@@ -78,11 +78,29 @@ class Recording:
             "PIP_REQUIRE_VIRTUALENV": "true",
             "PYTHONNOUSERSITE": "1",
         }
+        if platform == "linux":
+            # The hosted build normally finds libpython under /opt/hostedtoolcache.
+            # Point only the playbook subprocesses and probe at this private copy.
+            root = Path(self.tmp.name).resolve() / "cpython"
+            self.env["PILOT_PYTHON_ROOT"] = str(root)
+            paths = [str(root / "lib"), os.environ.get("LD_LIBRARY_PATH")]
+            self.env["LD_LIBRARY_PATH"] = os.pathsep.join(p for p in paths if p)
+            (create,) = [t for t in tests if t.id == "create-venv"]
+            create.code = f"python3 ../../../../.github/scripts/stack_frozen.py linux-venv {book} {lock['lane']}"
         for step, command in zip(("install-pytorch", "install-deps"), target["commands"], strict=True):
             (test,) = [t for t in tests if t.id == step]
             dest = Path(self.tmp.name) / f"report-{len(self.reports)}.json"
             self.reports.append(dest)
             test.code = f'{command} --report "{dest}"'
+
+    def probe(self, *args):
+        return subprocess.run(
+            [str(self.python), "-I", *args],
+            env={**os.environ, **self.env},
+            capture_output=True,
+            timeout=120,
+            check=True,
+        ).stdout
 
     def finish(self, results, directory):
         record = {
@@ -93,13 +111,8 @@ class Recording:
         }
         try:
             if self.python.is_file():
-                out = subprocess.run(
-                    [str(self.python), "-I", str(Path(__file__).with_name("stack_probe.py"))],
-                    capture_output=True,
-                    timeout=120,
-                    check=True,
-                )
-                record["runtime"] = evidence.project(json.loads(out.stdout.splitlines()[-1]))
+                out = self.probe(str(Path(__file__).with_name("stack_probe.py")))
+                record["runtime"] = evidence.project(json.loads(out.splitlines()[-1]))
                 record["wheels"] = wheel_hashes(self.reports, record["runtime"]["packages"])
         except (ValueError, KeyError, IndexError, OSError, subprocess.SubprocessError) as exc:
             print("Stack evidence incomplete:", type(exc).__name__)

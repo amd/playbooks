@@ -44,6 +44,18 @@ def check_wheel(path, version=VERSION):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def download_verified(url, destination, digest, limit):
+    sha = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=90) as response, destination.open("xb") as output:
+        while part := response.read(1024 * 1024):
+            if output.tell() + len(part) > limit:
+                raise ValueError("Oversize source archive")
+            output.write(part)
+            sha.update(part)
+    if sha.hexdigest() != digest:
+        raise ValueError("Package source changed")
+
+
 def build_sdist(destination, url, digest, archive, tools, limit=1024 * 1024):
     """Check the complete archive before invoking its build backend."""
     destination = destination.resolve()
@@ -51,15 +63,7 @@ def build_sdist(destination, url, digest, archive, tools, limit=1024 * 1024):
         root = Path(temp)
         if Path(archive).name != archive or not archive.endswith(".tar.gz"):
             raise ValueError("Unexpected archive filename")
-        sha = hashlib.sha256()
-        with urllib.request.urlopen(url, timeout=90) as response, (root / archive).open("xb") as output:
-            while part := response.read(1024 * 1024):
-                if output.tell() + len(part) > limit:
-                    raise ValueError("Oversize source archive")
-                output.write(part)
-                sha.update(part)
-        if sha.hexdigest() != digest:
-            raise ValueError("Package source changed")
+        download_verified(url, root / archive, digest, limit)
         (root / "build.txt").write_text(tools, encoding="utf-8")
         venv.create(root / "builder", with_pip=True)
         python = root / "builder" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
