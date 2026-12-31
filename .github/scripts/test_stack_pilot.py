@@ -43,10 +43,15 @@ class Plans(unittest.TestCase):
             if t["book"] == "pytorch-finetuning":
                 self.assertEqual("bitsandbytes" in extras, t["os"] == "linux")
 
-    def test_linux_timeout_patch_restores_only_committed_training_code(self):
+    def test_timeout_patch_restores_only_committed_training_code(self):
+        for platform, device, count in [("linux", "halo", 3), ("windows", "rx9070xt", 1)]:
+            with self.subTest(platform=platform, device=device):
+                self.check_lab_timeout(platform, device, count)
+
+    def check_lab_timeout(self, platform, device, count):
         import run_playbook_tests as runner
 
-        data = pilot.intent()
+        data = {**pilot.intent(), "device": device, "gfx": pilot.TARGETS[device]}
         book = "pytorch-finetuning"
         root = runner.find_playbook_path(book, pilot.ROOT)
         read = Path.read_text
@@ -57,23 +62,23 @@ class Plans(unittest.TestCase):
 
         def extract():
             with contextlib.redirect_stdout(io.StringIO()):
-                return runner.extract_tests(root / "README.md", "linux", "halo", repo_root=pilot.ROOT)
+                return runner.extract_tests(root / "README.md", platform, device, repo_root=pilot.ROOT)
 
-        control = pilot.render(data, book, "linux", extract())
+        control = pilot.render(data, book, platform, extract())
         with patch.object(Path, "read_text", lab_read):
             patched = extract()
-        self.assertEqual(sum("], timeout=1200)" in test.code for test in patched), 3)
-        pilot.render(data, book, "linux", patched)
+        self.assertEqual(sum("], timeout=1200)" in test.code for test in patched), count)
+        pilot.render(data, book, platform, patched)
         self.assertEqual([t.code for t in control], [t.code for t in patched])
         self.assertEqual(next(t.timeout for t in patched if t.id == "quick-train-lora"), 1200)
 
         def inputs(tests):
-            return pilot.describe(data, book, "linux", tests, root)["inputs"]
+            return pilot.describe(data, book, platform, tests, root)["inputs"]
 
         self.assertEqual(inputs(control), inputs(patched))
         train = next(t for t in patched if t.id == "quick-train-lora")
         train.code = train.code.replace("train_lora.py", "other.py").replace("timeout=600", "timeout=1200")
-        pilot.render(data, book, "linux", patched)
+        pilot.render(data, book, platform, patched)
         self.assertIn("timeout=1200", train.code)
         self.assertNotEqual(inputs(control), inputs(patched))
 

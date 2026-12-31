@@ -39,7 +39,7 @@ def digest(value):
 
 
 def git(*args):
-    return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True).strip()
+    return subprocess.check_output(["git", "-C", str(ROOT), *args], encoding="utf-8").strip()
 
 
 def intent():
@@ -94,11 +94,11 @@ def commands(data, book, platform):
 
 def render(data, book, platform, tests):
     item = data["playbooks"][book]
-    # Linux provisioning extends test timeouts with a global README rewrite.
+    # Linux and Windows provisioning extend timeouts with a global README rewrite.
     # It also changes Python inside the three training blocks. Restore only
     # the original committed code before hashing AND executing it. The outer
     # step budgets can still be longer on the machine.
-    if book == "pytorch-finetuning" and platform == "linux":
+    if book == "pytorch-finetuning" and platform in PLATFORMS:
         training = {"quick-train-lora", "quick-train-qlora", "quick-train-full-finetuning"}
         for test in tests:
             if test.id in training and "], timeout=1200)" in test.code:
