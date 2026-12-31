@@ -1,14 +1,50 @@
-# Halo stack pilot
+# Playbook stack pilot
 
-This opt-in branch targets English Halo (gfx1151) playbooks. The table tracks
-GPU workload validation. Hosted package tests are reported separately.
-No version has been promoted.
+The [original Halo Linux validation](https://github.com/amd/playbooks/actions/runs/53021181458)
+passed nine inference and thirteen fine-tuning steps. It recorded one installation
+and one reuse of the same base in separate app environments. This observation
+applies to that commit only. Check each subsequent run's stack report for its
+own GPU evidence. No version has been promoted.
 
-| Playbook | Install profile | Linux | Windows |
-| --- | --- | --- | --- |
-| pytorch-rocm-llms | Shared ROCm 10.2.0 wheel set | Unverified | Unverified |
-| pytorch-finetuning | Same base, separate dependencies | Unverified | Unverified |
-| unsloth-llms-finetuning | Isolated ROCm 7.14.0 and a fixed Git revision | Unverified | Unverified |
+## Run the English suite
+
+On `saman/stack-pilot` use the manual **Test Playbooks (OrchestrAI)** workflow
+with `stack_mode=suite`, `stack_layout=shared`, `stack_set=current`, `platform=all`,
+`machines_per_hw_group=1`, `windows_driver=public`, `reporting=api` and
+`playbook_ref` set to the branch's exact commit SHA. Leave the locale, playbook
+and device filters empty. The controller checks eligible English combinations
+against the repository before requesting hardware. It starts one batch inside
+each serial matrix job. Retries are disabled. Ordinary scheduled and PR runs
+retain their previous behavior.
+
+Only `pytorch-rocm-llms` and `pytorch-finetuning` receive the shared installer.
+The other workloads run their guide steps, including Unsloth on its independent
+ROCm line. Their native results appear as `guide` in `stack-report.json`.
+A passing guide cannot qualify a shared installation. Missing results,
+incomplete pairs, two cold installs and unverified GPU checks fail the suite.
+Existing eligibility, RAM restrictions and unsupported combinations still apply.
+The Zenith guide uses the configured Windows image and has no shared PyTorch claim.
+
+| Device | Exact wheel target | Platforms |
+| --- | --- | --- |
+| Halo and Gorgon Halo | gfx1151 | Linux and Windows |
+| Strix | gfx1150 | Linux and Windows |
+| Krackan | gfx1152 | Linux and Windows |
+| RX 7900 XT | gfx1100 | Linux and Windows |
+| RX 9070 XT and R9700 | gfx1201 | Linux and Windows |
+
+The exact GPU targets follow [the PyTorch guide](../playbooks/dependencies/pytorch.md).
+[Device pins](device-lock.json) replace only the ROCm metapackage, device SDK
+and device-specific torch and torchvision wheels in the current hosted lock.
+Each platform has its own wheel hashes and complete dependency digests.
+The package versions and application dependencies stay fixed. To update a GPU
+target, inspect the exact torch and torchvision extras, hash their native wheels
+and the SDK from the same AMD index, rebuild the pinned ROCm source with the
+matching `ROCM_SDK_TARGET_FAMILY` on each OS and recompute both complete digests.
+A changed input requires fresh hardware verification. Candidate testing and
+the isolated Unsloth lock remain scoped to Halo.
+
+## Interpreter and trust
 
 The [first authorized Linux run](https://github.com/amd/playbooks/actions/runs/52842344279)
 stopped before installing PyTorch because the lab image supplied Python 3.12.3.
@@ -16,7 +52,9 @@ Linux record and replay jobs now use a temporary, SHA-256-verified CPython build
 from actions/python-versions for Ubuntu 24.04 x86-64. The pilot verifies Python
 3.12.16 and pip 25.0.1 against the hosted lock before installing any packages.
 The system interpreter and ordinary playbook environments stay unchanged.
-Other devices, translations and Halo Box are outside this coverage.
+Windows uses the locked 3.12.10 environment. For source downloads it loads
+pip's public CA bundle alongside system certificates and still requires TLS
+verification, hostname validation and the pinned SHA-256.
 
 ## Try it without hardware
 
@@ -50,7 +88,7 @@ fetching those inputs and checks wheel metadata. Each hosted OS builds twice
 and compares within that OS. The offline test installs small synthetic wheels,
 checks a bad hash, exercises a shared module via a .pth file, rejects a
 conflicting dependency and checks the original module is unchanged. The
-Linux integration test also checks a second app venv, one base installation,
+cross-platform integration test also checks a second app venv, one base installation,
 package origins and rejection of a modified base. Hardware evidence and
 elapsed-time savings require separate measurement.
 
@@ -118,16 +156,16 @@ The exporter recomputes the compatibility report and base hashes. A new
 base dependency needs an explicit review of the shared package membership.
 No task in this workflow commits or promotes the resulting file.
 
-## Share ROCm and PyTorch on Halo Linux
+## Test one shared pair
 
 For a manual **Test Playbooks (OrchestrAI)** dispatch on `saman/stack-pilot`,
 select `stack_mode=record`, `stack_set=current`, `stack_layout=shared`,
 `playbook_id=pytorch-rocm-llms,pytorch-finetuning`, `device=halo`,
 `platform=linux`, English (empty locale), API reporting and one machine.
-The exact pair fits one 128 GB batch. This mode disables the controller's
+The Halo pair fits one 128 GB batch. Substitute a device and OS from the table above for other pairs. This mode disables the controller's
 automatic retry. A single compatible ID can also use the cache.
 
-1. The first consumer on a cold machine installs the 23 locked base wheels
+1. The first consumer on a cold machine installs the locked base wheels
    into one private, read-only site-packages directory. Its key covers the
    interpreter, pip, target and every base wheel version and SHA-256. A file
    lock serializes creation and a rename publishes the finished directory.
@@ -142,14 +180,14 @@ automatic retry. A single compatible ID can also use the cache.
    probe requires torch to load from the base. The paired report requires
    the same base instance and content, distinct app environments, and at
    least one reuse in the same native run. Two matching cold installs fail.
-4. The cache lives in `~/.cache/amd-playbooks-halo` on the trusted runner.
+4. The cache lives in `~/.cache/amd-pb` on the trusted runner.
    A reimaged machine starts cold. Read-only flags and a local receipt detect
    drift but cannot protect against a malicious process with the same UID.
    Keep this opt-in pilot on trusted runners. A damaged entry fails closed.
    No entry is repaired, evicted or promoted by the workflow.
 
 Use the default `stack_layout=clean` for full independent installations,
-Windows, Unsloth (ROCm 7.14), and release checks. The shared marker adds
+Unsloth (ROCm 7.14), and release checks on Halo. The shared marker adds
 `/shared/` before the lane in the dispatch ID. Shared observations can be
 replayed in a clean venv and cannot satisfy the clean candidate gate.
 

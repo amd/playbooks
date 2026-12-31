@@ -55,7 +55,7 @@ on:
   workflow_dispatch:
     inputs:
       stack_mode:
-        description: 'Halo pilot. Plan previews six targets. Resolve selects wheels. Replay checks pinned installs on hosted runners. Record requests hardware.'
+        description: 'Plan, resolve and replay use hosted runners. Record tests one hardware batch. Suite runs all English batches in sequence.'
         type: choice
         default: 'off'
         options:
@@ -64,8 +64,9 @@ on:
           - resolve
           - replay
           - record
+          - suite
       stack_layout:
-        description: 'Record mode only. Share a verified base between the two PyTorch playbooks on Halo Linux.'
+        description: 'Share the PyTorch base on supported Linux and Windows targets. Required for suite.'
         type: choice
         default: clean
         options: [clean, shared]
@@ -227,9 +228,9 @@ jobs:
         run: pip install --quiet pyyaml
 
       - name: Reject shared layout outside hardware record mode
-        if: inputs.stack_layout == 'shared' && inputs.stack_mode != 'record'
+        if: inputs.stack_layout == 'shared' && inputs.stack_mode != 'record' && inputs.stack_mode != 'suite'
         run: |
-          echo "::error::Shared layout requires stack_mode=record"
+          echo "::error::Shared layout requires record or suite mode"
           exit 1
 
       - name: Check OrchestrAI is configured
@@ -397,10 +398,12 @@ jobs:
           BATCH_JOBS: "true"  # one Test job per batch: bound the batch matrix
         run: python3 .github/scripts/orchestrai_prepare_matrices.py
 
-      - name: Validate and render the Halo stack pilot
-        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay' || inputs.stack_mode == 'record'
+      - name: Validate devices, packages and workload selection
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay' || inputs.stack_mode == 'record' || inputs.stack_mode == 'suite'
         env:
           PILOT_MODE: ${{ inputs.stack_mode }}
+          REPORTING: ${{ inputs.reporting }}
+          WINDOWS_DRIVER: ${{ inputs.windows_driver }}
           PILOT_BATCHES: ${{ steps.prepare-matrices.outputs.batch_matrix || '[]' }}
           PLAYBOOK_INPUT: ${{ inputs.playbook_id }}
           PLAYBOOK_REF_INPUT: ${{ inputs.playbook_ref }}
@@ -422,7 +425,7 @@ jobs:
             python3 ".github/tests/test_orchestrai_${test}.py"
           done
       - name: Save pilot plan
-        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay' || inputs.stack_mode == 'record'
+        if: inputs.stack_mode == 'plan' || inputs.stack_mode == 'resolve' || inputs.stack_mode == 'replay' || inputs.stack_mode == 'record' || inputs.stack_mode == 'suite'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: stack-plan-${{ github.run_attempt }}
@@ -442,7 +445,7 @@ jobs:
 
       - name: Start the OrchestrAI runs
         id: trigger
-        if: steps.gate.outputs.enabled == 'true' && steps.prepare-matrices.outputs.has_entries == 'true'
+        if: inputs.stack_mode != 'suite' && steps.gate.outputs.enabled == 'true' && steps.prepare-matrices.outputs.has_entries == 'true'
         env:
           BATCHES_JSON: ${{ steps.prepare-matrices.outputs.batches }}
           STACK_MODE: ${{ inputs.stack_mode }}
@@ -534,7 +537,7 @@ jobs:
       # whole pool. A batch held back is still listed, Queued, and its
       # OrchestrAI run is not delayed: Detect & Trigger started them all, so the
       # job finds it further along (or done) when its turn comes.
-      max-parallel: ${{ github.event_name == 'pull_request' && 16 || fromJson(vars.ORCHESTRAI_MAX_PARALLEL_BATCHES || '8') }}
+      max-parallel: ${{ inputs.stack_mode == 'suite' && 1 || github.event_name == 'pull_request' && 16 || fromJson(vars.ORCHESTRAI_MAX_PARALLEL_BATCHES || '8') }}
       matrix:
         include: ${{ fromJson(needs.detect-and-trigger.outputs.batch_matrix) }}
     steps:
@@ -542,6 +545,38 @@ jobs:
 
       - name: Record the job's start
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      # Suite batches start here, after acquiring the single matrix slot. Do not
+      # reserve machines for jobs still queued behind an earlier device.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        if: inputs.stack_mode == 'suite'
+        with:
+          python-version: '3.12'
+      - name: Install serial trigger dependencies
+        if: inputs.stack_mode == 'suite'
+        run: python3 -m pip install --quiet pyyaml
+      - name: Start this suite batch only
+        id: serial
+        if: inputs.stack_mode == 'suite'
+        env:
+          STACK_BATCH_ID: ${{ matrix.batch_id }}
+          BATCHES_JSON: ${{ needs.detect-and-trigger.outputs.batches }}
+          GIT_REF: ${{ github.ref }}
+          MACHINES_PER_HW_GROUP: '1'
+          ORCHESTRAI_PLAYBOOK_SHA: ${{ github.sha }}
+          ORCHESTRAI_REPORTING: api
+          ORCHESTRAI_V2_WINDOWS_IMAGE: ${{ vars.ORCHESTRAI_V2_WINDOWS_IMAGE }}
+          ORCHESTRAI_V2_LINUX_IMAGE: ${{ vars.ORCHESTRAI_V2_LINUX_IMAGE }}
+          ORCHESTRAI_THEROCK_URL: ${{ vars.ORCHESTRAI_THEROCK_URL }}
+          ORCHESTRAI_WINDOWS_THEROCK_URL: ${{ vars.ORCHESTRAI_WINDOWS_THEROCK_URL }}
+          ORCHESTRAI_ROCM_MULTI_ARCH_INDEX_URL: ${{ vars.ORCHESTRAI_ROCM_MULTI_ARCH_INDEX_URL }}
+          ORCHESTRAI_LINUX_DRIVER_SOURCE: ${{ vars.ORCHESTRAI_LINUX_DRIVER_SOURCE }}
+          ORCHESTRAI_LINUX_DRIVER_SOURCES_JSON: ${{ vars.ORCHESTRAI_LINUX_DRIVER_SOURCES_JSON }}
+          ORCHESTRAI_RYZENAI_NPU_XRT_URL: ${{ secrets.ORCHESTRAI_RYZENAI_NPU_XRT_URL }}
+          ORCHESTRAI_WINDOWS_DRIVER_SOURCE: ${{ secrets.ORCHESTRAI_WINDOWS_DRIVER_SOURCE }}
+          ORCHESTRAI_WINDOWS_DRIVER: public
+          ORCHESTRAI_WINDOWS_DRIVER_URL: ${{ vars.ORCHESTRAI_WINDOWS_DRIVER_URL }}
+        run: python3 .github/scripts/orchestrai_trigger.py
 
       # The wait never fails the job by itself: the next step judges every
       # playbook from the run's results, and "Batch result" decides the job from
@@ -551,7 +586,7 @@ jobs:
         id: wait
         continue-on-error: true
         env:
-          RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
+          RUN_ID: ${{ fromJson(steps.serial.outputs.run_ids || needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
           BATCH_ID: ${{ matrix.batch_id }}
         run: python3 .github/scripts/orchestrai_trigger.py --await-run
 
@@ -560,10 +595,10 @@ jobs:
       - name: Resolve every playbook's verdict
         if: "!cancelled()"
         env:
-          RUN_ID: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
-          START_UNCONFIRMED: ${{ contains(fromJson(needs.detect-and-trigger.outputs.unconfirmed || '[]'), matrix.batch_id) }}
+          RUN_ID: ${{ fromJson(steps.serial.outputs.run_ids || needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
+          START_UNCONFIRMED: ${{ contains(fromJson(steps.serial.outputs.unconfirmed || needs.detect-and-trigger.outputs.unconfirmed || '[]'), matrix.batch_id) }}
           BATCH_JSON: ${{ toJson(matrix) }}
-          RUN_URL: ${{ fromJson(needs.detect-and-trigger.outputs.run_urls || '{}')[matrix.batch_id] }}
+          RUN_URL: ${{ fromJson(steps.serial.outputs.run_urls || needs.detect-and-trigger.outputs.run_urls || '{}')[matrix.batch_id] }}
           JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}
           DEFER_EXIT: "1"  # the job's result is decided after the retry below
         run: python3 .github/scripts/orchestrai_batch_verdict.py
@@ -720,10 +755,10 @@ jobs:
       # A cancelled or timed-out job stops its runs: nothing else would, and a
       # queued run would still take machines hours later.
       - name: Cancel this batch's OrchestrAI runs
-        if: cancelled()
+        if: cancelled() || (inputs.stack_mode == 'suite' && steps.wait.outcome != 'success')
         timeout-minutes: 5
         env:
-          RUN_IDS: ${{ fromJson(needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }} ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
+          RUN_IDS: ${{ fromJson(steps.serial.outputs.run_ids || needs.detect-and-trigger.outputs.run_ids || '{}')[matrix.batch_id] }} ${{ fromJson(steps.retry_trigger.outputs.run_ids || '{}')[matrix.batch_id] }}
         run: python3 .github/scripts/orchestrai_trigger.py --cancel
 
       # So is a retry that was not seen to end (it got no machine in time, or
@@ -800,14 +835,20 @@ jobs:
           # Every batch that should report: one without an artifact is NO RESULTS.
           EXPECTED_BATCHES: ${{ needs.detect-and-trigger.outputs.batch_matrix }}
         run: python3 .github/scripts/orchestrai_batch_verdict.py --merge batch-results
-      - name: Verify the requested Halo targets
+      - name: Verify the requested stack targets
         if: inputs.stack_mode == 'record'
         env:
           PLAYBOOK_INPUT: ${{ inputs.playbook_id }}
+          DEVICES: ${{ inputs.device }}
           PLATFORMS: ${{ inputs.platform }}
         run: python3 .github/scripts/stack_report.py
+      - name: Check all native results and paired GPU evidence
+        if: "!cancelled() && inputs.stack_mode == 'suite'"
+        env:
+          EXPECTED_BATCHES: ${{ needs.detect-and-trigger.outputs.batch_matrix }}
+        run: python3 .github/scripts/stack_suite.py
       - name: Save the pilot observations
-        if: always() && inputs.stack_mode == 'record'
+        if: always() && (inputs.stack_mode == 'record' || inputs.stack_mode == 'suite')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: stack-report-${{ github.run_attempt }}
@@ -818,7 +859,7 @@ jobs:
       # A PR's failures are its author's to fix, and stay on the PR.
       - name: Open issues for failed playbooks
         if: >-
-          !cancelled() && inputs.stack_mode != 'record' && github.ref == 'refs/heads/main'
+          !cancelled() && inputs.stack_mode != 'record' && inputs.stack_mode != 'suite' && github.ref == 'refs/heads/main'
           && (github.event_name == 'schedule'
               || (github.event_name == 'workflow_dispatch' && inputs.playbook_ref == 'main'))
         env:
@@ -848,7 +889,7 @@ jobs:
           if [ "${{ needs.detect-and-trigger.result }}" != "success" ]; then
             echo "::error::Detect/trigger did not succeed — the pipeline did not run"; exit 1
           fi
-          if [ "${{ inputs.stack_mode == 'record' }}" = true ] && {
+          if [ "${{ inputs.stack_mode == 'record' || inputs.stack_mode == 'suite' }}" = true ] && {
             [ "${{ needs.detect-and-trigger.outputs.has_entries }}" != true ] ||
             [ "${{ needs.playbook-results.result }}" != success ]
           }; then

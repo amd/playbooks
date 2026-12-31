@@ -13,6 +13,7 @@ import zlib
 from urllib.parse import quote
 
 import stack_pilot as pilot
+from stack_devices import device_wheels
 
 
 def frames(record):
@@ -92,7 +93,7 @@ def validate(record, plan, target, dispatch):
 
         if not dispatch.endswith("/" + plan["lane"]):
             raise ValueError("Mismatched lock selection")
-        data, lock = stack_frozen.select(target["book"], target["os"], plan["lane"])
+        data, lock = stack_frozen.select(target["book"], target["os"], plan["lane"], device=target["device"])
         expected["lock"] = lock["digest"]
         if target["lock"] != lock["digest"]:
             raise ValueError("Wrong package lock")
@@ -142,10 +143,11 @@ def validate(record, plan, target, dispatch):
             or (
                 all(
                     pkgs.get(k) == pilot.stack_build.VERSION and k in wheels
-                    for k in ("rocm", *pilot.SDK_WHEELS)
+                    for k in ("rocm", "rocm-sdk-core", "rocm-sdk-libraries")
                 )
                 and all(
-                    pkgs.get(k) == profile[name] and k in wheels for k, name in pilot.DEVICE_WHEELS.items()
+                    pkgs.get(k) == (pilot.stack_build.VERSION if name == "rocm" else profile[name]) and k in wheels
+                    for k, name in device_wheels(data["gfx"]).items()
                 )
                 and all(k in wheels for k in pkgs if k in pilot.AMD_WHEELS)
             )
@@ -200,8 +202,8 @@ def collect(run, test, plan, target, dispatch):
 def save(directory, key, batch, verdict):
     import stack_frozen
 
-    plan = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"))
-    if batch["arch"] != "halo" or len(verdict.tests) != 1 or plan["commit"] != os.environ["GITHUB_SHA"]:
+    plan = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"), batch["arch"])
+    if len(verdict.tests) != 1 or plan["commit"] != os.environ["GITHUB_SHA"]:
         raise ValueError("Missing or ambiguous execution")
     (target,) = [t for t in plan["targets"] if t["book"] == key and t["os"] == batch["platform"]]
     row = collect(os.environ["RUN_ID"], verdict.tests[0], plan, target, pilot.dispatch_id())

@@ -1,0 +1,114 @@
+{
+  "intent": "e189725a1ef4b627dea067380bf804949621d6e06986769ecc62c3dffb0c4325",
+  "schema": 1,
+  "systems": {
+    "linux": {
+      "gfx1100": {
+        "digests": {
+          "pytorch-finetuning": "0485bae2b889f2d2cd40a97b07e1665e4bf2e52be980476b1c8721562e95ac43",
+          "pytorch-rocm-llms": "7d627002fca131e8638a93c37f7a026372948162693fa5ecac360cd692f6018d"
+        },
+        "wheels": {
+          "amd-torch-device-gfx1100": ["2.14.0+rocm10.2.0", "848e7db73d88f8135a1712b846bd394dc62402385659f8c8a49ac8ad5cb5cb42"],
+          "amd-torch-device-gfx110x": ["2.14.0+rocm10.2.0", "cd8b6b9ca6b780ba307a64115104d6ad00562e533cb40975eda2c2f8b6ed7a46"],
+          "amd-torchvision-device-gfx1100": ["0.29.0+rocm10.2.0", "f1bdfa8a9522eb8b4be135d68d1af228eeba81657a60f869cc48c82262bcc422"],
+          "rocm": ["10.2.0", "3a05977c5d28c8a1c36debb87d35b66cc4fc48722489b1677c6fbe979e478f14"],
+          "rocm-sdk-device-gfx1100": ["10.2.0", "4e2c394ce46c594ba85968b615bfdfcb5b945d7deb45ded470ecfb465c9591b8"]
+        }
+      },
+      "gfx1150": {
+        "digests": {
+          "pytorch-finetuning": "0f36005843e7c22e242b788b0a74da6ae7b91f517909f848fc7ea4162ad15aac",
+          "pytorch-rocm-llms": "4e00f8e5d06dc7e0f49b4d455b85f5c5911a6065f61b3a2faac4b8230a180689"
+        },
+        "wheels": {
+          "amd-torch-device-gfx1150": ["2.14.0+rocm10.2.0", "4ce5c3df3ab033dca20e5154229618fba846320c485ad193678948c7e8d6587a"],
+          "amd-torch-device-gfx115x": ["2.14.0+rocm10.2.0", "98a59922b8ccb6667cd5e18c88aea874e8055d75af87846cbbb622c68db8cf52"],
+          "amd-torchvision-device-gfx1150": ["0.29.0+rocm10.2.0", "d843afc6a2191def2663de2fb573c72e6c8f7fb997582adcf86d9781652dacef"],
+          "rocm": ["10.2.0", "f7d593ced7634975034c724a7319f375a54dbb608292cff7f5a7754782b32596"],
+          "rocm-sdk-device-gfx1150": ["10.2.0", "2ff4771e8c708c2af5d21981edcba4614a64812a7165d561738d2cef2c195c01"]
+        }
+      },
+      "gfx1152": {
+        "digests": {
+          "pytorch-finetuning": "b04f92a7bf4d12f0d231ff9c601623eaa26c3f85844eba440dfdcee090e65a66",
+          "pytorch-rocm-llms": "7bece48999d6c6212b460588de6a02c9b326b27f8b9c643863450d184b11cb17"
+        },
+        "wheels": {
+          "amd-torch-device-gfx1152": ["2.14.0+rocm10.2.0", "e186d4727119a1797ee239b33e367124c79cf9612db03dfb37f894ea249daf36"],
+          "amd-torch-device-gfx115x": ["2.14.0+rocm10.2.0", "98a59922b8ccb6667cd5e18c88aea874e8055d75af87846cbbb622c68db8cf52"],
+          "amd-torchvision-device-gfx1152": ["0.29.0+rocm10.2.0", "86630fd4fc57bd4b7d6768e35c67b20f39655af22f69911d09820c6aa7a6685a"],
+          "rocm": ["10.2.0", "0a8e0c02ffaa52592e5dbaddfc94e31b052564b7b4a2400ce22f944ee8bbed57"],
+          "rocm-sdk-device-gfx1152": ["10.2.0", "d2b40b1fcb29b6ba7783bb5225b2ec7beede2ad5b3e7c205061d7c370aac8c75"]
+        }
+      },
+      "gfx1201": {
+        "digests": {
+          "pytorch-finetuning": "07c02461d4e840fee4126a3bdcd00ec8e5e6544a0c6546ee53736910d012e1fc",
+          "pytorch-rocm-llms": "a871d40c05d6edadafb02c74b982a07aeb436bc7b974239dc8f46af9ad4620d5"
+        },
+        "wheels": {
+          "amd-torch-device-gfx12-0": ["2.14.0+rocm10.2.0", "779b6519f3050378cfa35d5daf7257470a1f264a940d431064903c195b3c4341"],
+          "amd-torch-device-gfx1201": ["2.14.0+rocm10.2.0", "38071fb28e19fbb622d843f5c9c6c9fab930937b336e800d4d3e5ea9a3729401"],
+          "amd-torchvision-device-gfx1201": ["0.29.0+rocm10.2.0", "a33803e4b4ad834874f1a72f94e98c0bbc915104ad600400e0fa32e2e9b1d164"],
+          "rocm": ["10.2.0", "3f1b156941782f20a75d092b4861d59215d675b0d12db1ccab0431220d2316b5"],
+          "rocm-sdk-device-gfx1201": ["10.2.0", "d6934e85db3464238e5e7abd7ada21c7e13e9458bd19e59c3f109080dcb452c9"]
+        }
+      }
+    },
+    "windows": {
+      "gfx1100": {
+        "digests": {
+          "pytorch-finetuning": "cc141aa3e628b4809a1b37add7b61fcceb3b0124fba73616411ba3d257c9d01d",
+          "pytorch-rocm-llms": "63542bf226d6a5f5d9171d70604b20029814bbb7038e9cd4b45ef528e8a72054"
+        },
+        "wheels": {
+          "amd-torch-device-gfx1100": ["2.14.0+rocm10.2.0", "cc20cc0aa16d744d1df1cd70e2ef389b658b98072f2b247993bc0a50770e0855"],
+          "amd-torch-device-gfx110x": ["2.14.0+rocm10.2.0", "3c6abed3b4838f42f54aaff42cb8e5bd1538b54d655ed698396b1c8a83388b05"],
+          "amd-torchvision-device-gfx1100": ["0.29.0+rocm10.2.0", "63f9157d16bfe95e4ec5a8052b4aaeecd1055eed81a334f20eb05ba2d75bdfe4"],
+          "rocm": ["10.2.0", "48d38bd081b37c45aea2e8b22b5dbe234a1807c32d57a970bb4661237f479948"],
+          "rocm-sdk-device-gfx1100": ["10.2.0", "3b7e70b6ac994570c3167efd1347501c05fdce81a0c1a52b5befd83a4cab13c7"]
+        }
+      },
+      "gfx1150": {
+        "digests": {
+          "pytorch-finetuning": "129043d683d15fce290562fa26bb78aeb0568a50395fd0fd43a6122abe7a0b06",
+          "pytorch-rocm-llms": "8728157a2641b92cf1bd2d4b13a7b9aaa16860b1cb8d32addb5fda23f2e33377"
+        },
+        "wheels": {
+          "amd-torch-device-gfx1150": ["2.14.0+rocm10.2.0", "dfec6f978aa2e95b0509802ceca07b52109241ab7bfde6f5d64e0a957a86b997"],
+          "amd-torch-device-gfx115x": ["2.14.0+rocm10.2.0", "ddc5328084262e3c3d64fa548157232724eff58465c1f86de54e38b104791baf"],
+          "amd-torchvision-device-gfx1150": ["0.29.0+rocm10.2.0", "a2da536de397dfd6660bead3588e9eed9aef72cc025e7bc31d7effc6377f8bb8"],
+          "rocm": ["10.2.0", "941393c72bbc587e12f03a924b8ed6b739629032fafc5eff58b762d7a8e343cb"],
+          "rocm-sdk-device-gfx1150": ["10.2.0", "59aceffd5d45bf14b273eb0c000729700bb48f64fb6229ca02248630cd2fcb4d"]
+        }
+      },
+      "gfx1152": {
+        "digests": {
+          "pytorch-finetuning": "f9726eeff79bb709b6855577714bb9b831cc75b879a4cafc3415f77c07f4d3fd",
+          "pytorch-rocm-llms": "4a8ca25d17a3f06c5dfb86e9164a60108a7835481444a9897c9481962487b983"
+        },
+        "wheels": {
+          "amd-torch-device-gfx1152": ["2.14.0+rocm10.2.0", "633285479fe26f6e5c5301dcb8d1e4cbd29e03f5594489eb8769eb8a55e6ff32"],
+          "amd-torch-device-gfx115x": ["2.14.0+rocm10.2.0", "ddc5328084262e3c3d64fa548157232724eff58465c1f86de54e38b104791baf"],
+          "amd-torchvision-device-gfx1152": ["0.29.0+rocm10.2.0", "cbe13e11878ea87f1406fcdd2fa9f1aaa163ff221eff79b0301af82423970c96"],
+          "rocm": ["10.2.0", "f81725aaa246db6c957cdfff3a01d6d6b60ccfaa2564e53933997005d6c1389d"],
+          "rocm-sdk-device-gfx1152": ["10.2.0", "f07554cb5b69946b8bff6136ec9a2ff9088a80211cd1ddb8188cb2344af78597"]
+        }
+      },
+      "gfx1201": {
+        "digests": {
+          "pytorch-finetuning": "c9746202b1b9ab041870943658760fc98796b41d54b4a92716b5bd86e269eeb8",
+          "pytorch-rocm-llms": "259c9dc9ab549cf112d9852ca1cd112aeed43e379bae19a73d1b85ab280fe757"
+        },
+        "wheels": {
+          "amd-torch-device-gfx12-0": ["2.14.0+rocm10.2.0", "43e927ffcd8661c170b614610422a05cd3f5dcb561f1bf743a600f59354aa1a7"],
+          "amd-torch-device-gfx1201": ["2.14.0+rocm10.2.0", "91d4d90ef5397461a9810008a984f452a647d4d9eae0bf9d4eb6851eb848053e"],
+          "amd-torchvision-device-gfx1201": ["0.29.0+rocm10.2.0", "8bd8a2f8e6e0cec43d3fdde0ff7fac7d8380baaeab24a296f63b39598871cd8b"],
+          "rocm": ["10.2.0", "6818df9baa65d2884bd16e166f5414e0b9d4df647ccfb2b424552fbd1fa38f38"],
+          "rocm-sdk-device-gfx1201": ["10.2.0", "1a002f3552287c49886f57afc8868db34603cd7189fd3431256dc7c724e57577"]
+        }
+      }
+    }
+  }
+}

@@ -157,14 +157,14 @@ def main():
     import stack_frozen
 
     lane = opts.dispatch.split("/")[-1]
-    plan = stack_frozen.plan(lane, "shared" if "/shared/" in opts.dispatch else "clean")
+    plan = stack_frozen.plan(lane, "shared" if "/shared/" in opts.dispatch else "clean", bom["device"])
     lock = draft(bom, plan, opts.dispatch)
     result = {"draft": lock, "digest": pilot.digest(lock), "promoted": False}
     if opts.venv:
         with tempfile.TemporaryDirectory() as tmp:
             house = opts.wheelhouse
             if house is None:
-                data, selection = stack_frozen.select(bom["book"], bom["os"], lane)
+                data, selection = stack_frozen.select(bom["book"], bom["os"], lane, device=bom["device"])
                 house = Path(tmp)
                 stack_frozen.prepare(data, selection, house)
             runtime = replay(lock, opts.venv, house)

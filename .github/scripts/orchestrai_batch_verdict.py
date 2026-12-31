@@ -282,7 +282,11 @@ def main():
                        first_reason=prev.get("reason", ""),
                        batch_run_url=prev.get("batch_run_url") or prev.get("run_url", ""))
         write_summary(key, batch, verdict, out_dir)
-        if os.environ.get("STACK_MODE") == "record" and verdict.outcome in ("PASSED", "FAILED"):
+        recording = os.environ.get("STACK_MODE") == "record"
+        if os.environ.get("STACK_MODE") == "suite":
+            import stack_suite
+            recording = stack_suite.shared(batch["arch"], key)
+        if recording and verdict.outcome in ("PASSED", "FAILED"):
             import stack_evidence
             try:
                 row["stack_verified"] = stack_evidence.save(out_dir / key, key, batch, verdict)

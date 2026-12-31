@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import stack_build
+from stack_devices import TARGETS
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "amd/playbooks"
@@ -177,7 +178,7 @@ def plan(data=None):
     if data is None:
         data = intent()
     rows = []
-    for book in BOOKS:
+    for book in (BOOKS if data["device"] == "halo" else BOOKS[:2]):
         path = runner.find_playbook_path(book, ROOT)
         metadata = json.loads((path / "playbook.json").read_text(encoding="utf-8"))
         for platform in PLATFORMS:
@@ -205,13 +206,26 @@ def check_dispatch():
     if os.environ.get("GITHUB_SHA") != git("rev-parse", "HEAD"):
         raise ValueError("Source mismatch")
     layout = os.environ.get("STACK_LAYOUT", "clean")
+    mode = os.environ.get("PILOT_MODE")
+    if mode == "suite":
+        if (
+            layout != "shared" or os.environ.get("STACK_SET") != "current"
+            or os.environ.get("GITHUB_REF") != "refs/heads/saman/stack-pilot"
+            or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+            or os.environ.get("PLAYBOOK_INPUT") or os.environ.get("LOCALE") or os.environ.get("DEVICES")
+            or os.environ.get("PLATFORMS") != "all" or os.environ.get("MACHINES") != "1"
+            or os.environ.get("REPORTING") != "api" or os.environ.get("WINDOWS_DRIVER") != "public"
+            or os.environ.get("PLAYBOOK_REF_INPUT") != os.environ["GITHUB_SHA"]
+        ):
+            raise ValueError("Suite requires one manual all-target dispatch at this commit with shared current pins")
+        return
     if layout not in ("clean", "shared") or (layout == "shared" and (
         os.environ.get("PILOT_MODE") != "record"
         or os.environ.get("GITHUB_REF") != "refs/heads/saman/stack-pilot"
-        or os.environ.get("PLATFORMS") != "linux"
+        or os.environ.get("DEVICES") not in TARGETS
         or not set(os.environ.get("PLAYBOOK_INPUT", "").split(",")) <= set(BOOKS[:2])
     )):
-        raise ValueError("Shared installs require the Linux PyTorch pilot on the trusted branch")
+        raise ValueError("Shared installs require a supported PyTorch target on the trusted branch")
     if os.environ.get("PILOT_MODE") == "record":
         if os.environ.get("PLAYBOOK_REF_INPUT", "main") not in ("", "main", os.environ["GITHUB_SHA"]):
             raise ValueError("Record mode always tests the workflow commit")
@@ -219,12 +233,12 @@ def check_dispatch():
         if (
             not set(books) <= set(BOOKS)
             or len(books) != len(set(books))
-            or os.environ.get("DEVICES") != "halo"
+            or (layout == "clean" and os.environ.get("DEVICES") != "halo")
             or os.environ.get("PLATFORMS") not in PLATFORMS
             or os.environ.get("LOCALE")
             or os.environ.get("MACHINES", "1") != "1"
         ):
-            raise ValueError("Use explicit pilot IDs, halo, one OS, English and one machine")
+            raise ValueError("Use explicit pilot IDs, one supported device, one OS, English and one machine")
 
 
 def validate_scope(batches):
@@ -234,7 +248,7 @@ def validate_scope(batches):
     batch = batches[0]
     if (
         batch["platform"] != os.environ["PLATFORMS"]
-        or batch["arch"] != "halo"
+        or batch["arch"] != os.environ.get("DEVICES", "halo")
         or batch.get("covered")
         or sorted(batch["playbooks"]) != sorted(requested)
     ):
@@ -259,9 +273,13 @@ if __name__ == "__main__":
     if args.dispatch and os.environ.get("PILOT_MODE") == "record":
         import stack_frozen
 
-        doc = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"))
+        doc = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"), os.environ["DEVICES"])
         if not set(os.environ["PLAYBOOK_INPUT"].split(",")) <= {t["book"] for t in doc["targets"]}:
             raise ValueError("Requested playbook does not have a lock for this lane")
+    elif args.dispatch and os.environ.get("PILOT_MODE") == "suite":
+        import stack_suite
+
+        doc = stack_suite.plan(json.loads(os.environ["PILOT_BATCHES"]))
     else:
         doc = plan()
     args.out.parent.mkdir(exist_ok=True, parents=True)

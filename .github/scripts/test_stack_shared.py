@@ -25,19 +25,19 @@ from test_stack_replay import sites, wheel
 class Shared(unittest.TestCase):
     def test_shared_plan_and_keys(self):
         plan = frozen.plan("current", "shared")
-        self.assertEqual([(t["book"], t["os"]) for t in plan["targets"]], [(b, "linux") for b in pilot.BOOKS[:2]])
+        self.assertEqual(len(plan["targets"]), 4)
         keys = set()
         for target in plan["targets"]:
             book = target["book"]
-            _, lock = frozen.select(book, "linux", "current")
+            _, lock = frozen.select(book, target["os"], "current")
             keys.add(shared.base_key(lock))
             self.assertTrue(all("--shared" in command for command in target["commands"]))
-            _, candidate = frozen.select(book, "linux", "candidate")
+            _, candidate = frozen.select(book, target["os"], "candidate")
             self.assertNotEqual(shared.base_key(candidate), shared.base_key(lock))
             changed = {**lock["wheels"], "transformers": ["9.9", "f" * 64]}
             self.assertEqual(shared.base_key({**lock, "wheels": changed}), shared.base_key(lock))
-        self.assertEqual(len(keys), 1)
-        for book, system in [(pilot.BOOKS[2], "linux"), (pilot.BOOKS[0], "windows")]:
+        self.assertEqual(len(keys), 2)
+        for book, system in [(pilot.BOOKS[2], "linux"), (pilot.BOOKS[2], "windows")]:
             with self.assertRaises(ValueError):
                 shared.base_key(frozen.select(book, system, "current")[1])
 
@@ -55,13 +55,12 @@ class Shared(unittest.TestCase):
             self.assertEqual(pilot.dispatch_id(), "stack-pilot/record/101/1/shared/current")
             for key, value in [
                 ("GITHUB_REF", "refs/heads/main"), ("GITHUB_EVENT_NAME", "pull_request"),
-                ("PLAYBOOK_INPUT", pilot.BOOKS[2]), ("PLATFORMS", "windows"), ("MACHINES", "2"),
+                ("PLAYBOOK_INPUT", pilot.BOOKS[2]), ("PLATFORMS", "all"), ("MACHINES", "2"),
                 ("PILOT_MODE", "replay"),
             ]:
                 with patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
                     pilot.check_dispatch()
 
-    @unittest.skipUnless(sys.platform == "linux", "Linux filesystem locks and permissions")
     def test_two_app_venvs_one_install(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -70,7 +69,7 @@ class Shared(unittest.TestCase):
                     self.exercise(root)
                 finally:
                     for path in root.rglob("*"):
-                        if path.is_dir() and not path.is_symlink():
+                        if (path.is_dir() or os.name == "nt") and not path.is_symlink():
                             path.chmod(0o700)
 
     def exercise(self, root):
@@ -98,7 +97,7 @@ class Shared(unittest.TestCase):
                 venv.create(env, with_pip=True)
                 pip = replay.run(env, "-c", "import pip;print(pip.__version__)").decode().strip()
                 lock = {
-                    "os": "linux", "book": book, "python": sys.version.split()[0], "pip": pip,
+                    "device": "halo", "gfx": "gfx1151", "os": "windows" if os.name == "nt" else "linux", "book": book, "python": sys.version.split()[0], "pip": pip,
                     "wheels": {**common, app: wheel(fixture, app, "1", "torch==1")}, "base": sorted(common),
                 }
                 report = env / "base.json"

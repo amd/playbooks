@@ -12,7 +12,7 @@ import stack_evidence as evidence
 import stack_pilot as pilot
 
 
-def report(plan, requested, platform, dispatch, root):
+def report(plan, requested, platform, dispatch, root, *, batch=None):
     targets = {t["book"]: t for t in plan["targets"] if t["os"] == platform and t["book"] in requested}
     if not requested or len(targets) != len(requested) or set(targets) != set(requested):
         raise ValueError("Empty, unknown or duplicated pilot selection")
@@ -20,22 +20,26 @@ def report(plan, requested, platform, dispatch, root):
     if len(files) > 1:
         raise ValueError("More than one pilot batch artifact")
     rows = json.loads(files[0].read_text(encoding="utf-8")) if files else []
+    if batch is not None:
+        if any(r["batch_id"] != batch["batch_id"] or r["playbook"] not in batch["playbooks"] for r in rows):
+            raise ValueError("Unexpected result in suite batch")
+        rows = [row for row in rows if row["playbook"] in targets]
     received = [r["playbook"] for r in rows]
     if len(set(received)) != len(rows) or set(received) - set(targets):
         raise ValueError("Extra or duplicated playbook result")
     for missing in sorted(set(targets) - set(received)):
-        rows.append({"playbook": missing, "arch": "halo", "platform": platform, "outcome": "MISSING"})
+        rows.append({"playbook": missing, "arch": targets[missing]["device"], "platform": platform, "outcome": "MISSING"})
     entries = []
     executions = set()
     runs = set()
     for row in rows:
         key = row["playbook"]
-        if row["arch"] != "halo" or row["platform"] != platform or row.get("locale") or row.get("covered_by"):
+        if row["arch"] != targets[key]["device"] or row["platform"] != platform or row.get("locale") or row.get("covered_by"):
             raise ValueError("Result did not execute on the intended target")
         path = files[0].parent / key / "bom.json" if files else None
         entry = {
             "playbook": key,
-            "device": "halo",
+            "device": targets[key]["device"],
             "os": platform,
             "locale": "",
             "inputs": targets[key]["inputs"],
@@ -59,6 +63,7 @@ def report(plan, requested, platform, dispatch, root):
             runs.add(raw["run_id"])
             if "shared" in verified:
                 entry["shared"] = verified["shared"]
+            entry["failed_steps"] = [step for step, status in verified["steps"] if status == "fail"]
             runtime = verified["runtime"]
             if runtime:
                 packages = runtime["packages"]
@@ -117,7 +122,7 @@ def confirmed_reuse(proofs, count, runs):
 def main():
     import stack_frozen
 
-    plan = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"))
+    plan = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"), os.environ["DEVICES"])
     if os.environ["GITHUB_SHA"] != plan["commit"]:
         raise ValueError("Collector source changed")
     result = report(
@@ -129,7 +134,7 @@ def main():
     )
     Path("stack-report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as f:
-        print("### Halo pilot observations\n", file=f)
+        print("### PyTorch pilot observations\n", file=f)
         print("| Playbook | OS | Status | Base | PyTorch | HIP | Transformers |", file=f)
         print("|---|---|---|---|---|---|---|", file=f)
         for entry in result["entries"]:

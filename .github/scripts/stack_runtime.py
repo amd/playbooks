@@ -45,12 +45,12 @@ class Recording:
             not re.fullmatch(r"stack-pilot/record/[0-9]+/[0-9]+/(shared/)?(current|candidate)", ref)
             or os.environ.get("PLAYBOOK_REPO", "").removesuffix(".git") != pilot.SOURCE
             or os.environ.get("PLAYBOOK_SHA") != commit
-            or device != "halo"
+            or (device != "halo" and "/shared/" not in ref)
             or locale
             or platform != ("windows" if sys.platform == "win32" else "linux")
         ):
             raise ValueError("Wrong pilot source, OS, locale or device")
-        data, lock = frozen.select(book, platform, ref.split("/")[-1])
+        data, lock = frozen.select(book, platform, ref.split("/")[-1], device=device)
         pilot.render(data, book, platform, tests)
         layout = "shared" if "/shared/" in ref else "clean"
         self.shared_lock = lock if layout == "shared" else None
@@ -88,7 +88,7 @@ class Recording:
             paths = [str(root / "lib"), os.environ.get("LD_LIBRARY_PATH")]
             self.env["LD_LIBRARY_PATH"] = os.pathsep.join(p for p in paths if p)
             (create,) = [t for t in tests if t.id == "create-venv"]
-            create.code = f"python3 ../../../../.github/scripts/stack_frozen.py linux-venv {book} {lock['lane']}"
+            create.code = f"python3 ../../../../.github/scripts/stack_frozen.py linux-venv {book} {lock['lane']} --device {device}"
         for step, command in zip(("install-pytorch", "install-deps"), target["commands"], strict=True):
             (test,) = [t for t in tests if t.id == step]
             dest = Path(self.tmp.name) / f"report-{len(self.reports)}.json"

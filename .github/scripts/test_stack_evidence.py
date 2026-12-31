@@ -295,7 +295,7 @@ class PilotEvidence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rows = []
-            for i, target in enumerate(plan["targets"]):
+            for i, target in enumerate(t for t in plan["targets"] if t["os"] == "linux"):
                 book = target["book"]
                 _, lock = frozen.select(book, "linux", "current")
                 record = copy.deepcopy(self.record)
@@ -339,7 +339,7 @@ class PilotEvidence(unittest.TestCase):
                 evidence.validate(record, plan, target, self.dispatch + "/current")
 
     def test_one_batch_and_exact_coverage(self):
-        env = {"PLAYBOOK_INPUT": ",".join(pilot.BOOKS), "PLATFORMS": "linux"}
+        env = {"PLAYBOOK_INPUT": ",".join(pilot.BOOKS), "PLATFORMS": "linux", "DEVICES": "halo"}
         batch = {"playbooks": list(pilot.BOOKS), "arch": "halo", "platform": "linux"}
         with patch.dict(os.environ, env):
             pilot.validate_scope([batch])

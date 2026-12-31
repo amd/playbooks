@@ -27,7 +27,7 @@ TOOLS = (
 )
 
 
-def check_wheel(path, version=VERSION):
+def check_wheel(path, version=VERSION, *, gfx="gfx1151"):
     with zipfile.ZipFile(path) as archive:
         raw = archive.read(f"rocm-{version}.dist-info/METADATA")
     meta = BytesParser().parsebytes(raw)
@@ -36,7 +36,7 @@ def check_wheel(path, version=VERSION):
         meta.get("Name") != "rocm"
         or meta.get("Version") != version
         or not any(
-            dep.startswith(f"rocm-sdk-device-gfx1151=={version}") and 'extra == "device"' in dep
+            dep.startswith(f"rocm-sdk-device-{gfx}=={version}") and 'extra == "device"' in dep
             for dep in dependencies
         )
     ):
@@ -46,7 +46,17 @@ def check_wheel(path, version=VERSION):
 
 def download_verified(url, destination, digest, limit):
     sha = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=90) as response, destination.open("xb") as output:
+    options = {}
+    if sys.platform == "win32" and sys.prefix != sys.base_prefix:
+        # Match pip's trust sources on fresh lab images. Keep certificate
+        # chain, hostname and the independent source digest checks enabled.
+        import ssl
+        from pip._vendor import certifi
+
+        context = ssl.create_default_context()
+        context.load_verify_locations(cafile=certifi.where())
+        options["context"] = context
+    with urllib.request.urlopen(url, timeout=90, **options) as response, destination.open("xb") as output:
         while part := response.read(1024 * 1024):
             if output.tell() + len(part) > limit:
                 raise ValueError("Oversize source archive")
@@ -56,7 +66,7 @@ def download_verified(url, destination, digest, limit):
         raise ValueError("Package source changed")
 
 
-def build_sdist(destination, url, digest, archive, tools, limit=1024 * 1024):
+def build_sdist(destination, url, digest, archive, tools, limit=1024 * 1024, *, gfx="gfx1151"):
     """Check the complete archive before invoking its build backend."""
     destination = destination.resolve()
     with tempfile.TemporaryDirectory(prefix="pb-") as temp:
@@ -74,7 +84,7 @@ def build_sdist(destination, url, digest, archive, tools, limit=1024 * 1024):
         }
         env.update(
             PIP_CONFIG_FILE=os.devnull,
-            ROCM_SDK_TARGET_FAMILY="gfx1151",
+            ROCM_SDK_TARGET_FAMILY=gfx,
             SOURCE_DATE_EPOCH="1704067200",
             PYTHONHASHSEED="0",
             PYTHONNOUSERSITE="1",
@@ -113,10 +123,10 @@ def build_sdist(destination, url, digest, archive, tools, limit=1024 * 1024):
         )
 
 
-def build(destination):
+def build(destination, gfx="gfx1151"):
     destination.mkdir()
-    build_sdist(destination, SOURCE, SHA256, ARCHIVE, TOOLS)
-    return check_wheel(destination / WHEEL)
+    build_sdist(destination, SOURCE, SHA256, ARCHIVE, TOOLS, gfx=gfx)
+    return check_wheel(destination / WHEEL, gfx=gfx)
 
 
 if __name__ == "__main__":

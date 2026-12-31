@@ -14,6 +14,7 @@ import sys
 import tarfile
 from pathlib import Path
 
+import stack_devices as devices
 import stack_pilot as pilot
 
 LOCK = pilot.ROOT / "stack/hosted-lock.json"
@@ -117,7 +118,7 @@ def write_lock(lock, path):
         stream.write(raw + "\n")
 
 
-def select(book, system, lane, lock=None):
+def select(book, system, lane, lock=None, *, device="halo"):
     import stack_evidence as evidence
 
     lock = read(LOCK) if lock is None else lock
@@ -160,7 +161,9 @@ def select(book, system, lane, lock=None):
         or not re.fullmatch(r"3\.12\.\d+", doc["python"])
     ):
         raise ValueError("Wheel set differs from hosted evidence")
-    return data, {
+    selected = {
+        "device": "halo",
+        "gfx": "gfx1151",
         "book": book,
         "os": system,
         "lane": lane,
@@ -172,9 +175,15 @@ def select(book, system, lane, lock=None):
         "run": lock["run"],
         "source": lock["source"],
     }
+    if device != "halo":
+        data, selected = devices.extend(data, selected, device)
+        evidence.clean_map({k: v[1] for k, v in selected["wheels"].items()}, "[a-f0-9]{64}")
+    return data, selected
 
 
 def bind(target, lock, layout="clean"):
+    if lock["device"] != target["device"]:
+        raise ValueError("Package lock for another device")
     if layout == "shared":
         import stack_shared
 
@@ -186,11 +195,12 @@ def bind(target, lock, layout="clean"):
         "-r",
         "HEAD",
         "--",
-        *[".github/scripts/stack_" + k + ".py" for k in ("frozen", "resolve", "legacy", "replay", "shared", "install")],
+        *[".github/scripts/stack_" + k + ".py" for k in ("frozen", "resolve", "legacy", "replay", "shared", "install", "devices")],
     )
     commands = [
         f"python ../../../../.github/scripts/stack_frozen.py install {target['book']} {target['os']} {lock['lane']} {part}"
         + (" --shared" if layout == "shared" else "")
+        + (f" --device {lock['device']}" if lock["device"] != "halo" else "")
         for part in ("base", "extras")
     ]
     return {
@@ -203,16 +213,18 @@ def bind(target, lock, layout="clean"):
     }
 
 
-def plan(lane, layout="clean"):
-    data, _ = select(pilot.BOOKS[0], "linux", lane)
+def plan(lane, layout="clean", device="halo"):
+    if device != "halo" and layout != "shared":
+        raise ValueError("Additional devices require a shared installation")
+    data, _ = select(pilot.BOOKS[0], "linux", lane, device=device)
     doc = pilot.plan(data)
     doc["lane"] = lane
     doc["layout"] = layout
     doc["targets"] = [
-        bind(t, select(t["book"], t["os"], lane)[1], layout)
+        bind(t, select(t["book"], t["os"], lane, device=device)[1], layout)
         for t in doc["targets"]
         if (lane == "current" or t["profile"] == "shared")
-        and (layout != "shared" or (t["os"] == "linux" and t["profile"] == "shared"))
+        and (layout != "shared" or t["profile"] == "shared")
     ]
     return doc
 
@@ -244,10 +256,12 @@ def prepare(data, lock, house):
     else:
         if not (house / stack_build.WHEEL).exists():
             stack_build.build_sdist(
-                house, stack_build.SOURCE, stack_build.SHA256, stack_build.ARCHIVE, stack_build.TOOLS
+                house, stack_build.SOURCE, stack_build.SHA256, stack_build.ARCHIVE, stack_build.TOOLS,
+                gfx=lock["gfx"],
             )
-            stack_build.check_wheel(house / stack_build.WHEEL)
-        actual = stack_resolve.download(pins, house)
+            stack_build.check_wheel(house / stack_build.WHEEL, gfx=lock["gfx"])
+        family = (*pilot.AMD_WHEELS, *devices.device_wheels(lock["gfx"]))
+        actual = stack_resolve.download(pins, house, family=family)
     if actual != lock["wheels"]:
         changed = sorted(k for k in pins if actual.get(k) != lock["wheels"][k])
         raise ValueError(f"Rebuilt or downloaded wheel changed: {changed}")
@@ -320,12 +334,14 @@ def main():
     create = modes.add_parser("linux-venv")
     create.add_argument("book", choices=pilot.BOOKS)
     create.add_argument("lane", choices=LANES)
+    create.add_argument("--device", choices=devices.TARGETS, default="halo")
     stage = modes.add_parser("install")
     stage.add_argument("book", choices=pilot.BOOKS)
     stage.add_argument("system", choices=pilot.PLATFORMS)
     stage.add_argument("lane", choices=LANES)
     stage.add_argument("part", choices=("base", "extras"))
     stage.add_argument("--shared", action="store_true")
+    stage.add_argument("--device", choices=devices.TARGETS, default="halo")
     stage.add_argument("--report", type=Path, required=True)
     stage.add_argument("--wheelhouse", type=Path, help="Reusable scratch directory for hosted replay checks")
     args = parser.parse_args()
@@ -333,10 +349,10 @@ def main():
         write_lock(export(args.root, args.run), args.out)
         return
     if args.action == "linux-venv":
-        data, lock = select(args.book, "linux", args.lane)
+        data, lock = select(args.book, "linux", args.lane, device=args.device)
         create_linux_venv(data, lock, Path(os.environ["PILOT_PYTHON_ROOT"]))
         return
-    data, lock = select(args.book, args.system, args.lane)
+    data, lock = select(args.book, args.system, args.lane, device=args.device)
     house = args.wheelhouse or Path(sys.prefix) / "pilot-wheels"
     install(data, lock, args.part, house, args.report, shared=args.shared)
 

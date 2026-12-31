@@ -2,13 +2,15 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""One verified site-packages tree per compatible stack on a trusted Linux runner."""
+"""One verified site-packages tree per compatible stack on a trusted runner."""
 
+import contextlib
 import json
 import os
 import re
 import stat
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -23,21 +25,71 @@ def base_wheels(lock):
 
 
 def base_key(lock):
-    if lock["os"] != "linux" or lock["book"] not in pilot.BOOKS[:2]:
-        raise ValueError("Only the two Linux PyTorch playbooks may share a base")
+    if (
+        lock["os"] not in pilot.PLATFORMS or lock["book"] not in pilot.BOOKS[:2]
+        or lock["device"] not in pilot.TARGETS or lock["gfx"] != pilot.TARGETS[lock["device"]]
+    ):
+        raise ValueError("Unsupported device, OS or shared consumer")
     # Omit the consumer, Git SHA and application pins. Changing any base wheel
     # or the interpreter creates a different entry, never an in-place update.
     return pilot.digest([
-        "halo-linux-x86_64-gfx1151-v1", frozen.LINUX_SHA256, lock["python"], lock["pip"], base_wheels(lock)
+        "playbooks-x86_64-v2", lock["os"], lock["device"], lock["gfx"],
+        frozen.LINUX_SHA256 if lock["os"] == "linux" else "windows-cp312",
+        lock["python"], lock["pip"], base_wheels(lock),
     ])
 
 
+def link(path):
+    return path.is_symlink() or (os.name == "nt" and path.is_junction())
+
+
 def cache_root():
-    root = Path.home() / ".cache" / "amd-playbooks-halo"
+    root = Path.home() / ".cache" / "amd-pb"
+    if link(root.parent) or link(root):
+        raise ValueError("Redirected pilot cache")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+    if os.name != "nt" and (root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077):
         raise ValueError("Expected a private pilot cache")
     return root.resolve(strict=True)
+
+
+def entry_path(root, key):
+    # Keep Windows package paths short. Always verify the full key in the receipt.
+    return root / (key[:32] if os.name == "nt" else key)
+
+
+def unsealed(path):
+    if link(path):
+        return True
+    info = path.stat()
+    if stat.S_ISDIR(info.st_mode):
+        return os.name != "nt" and bool(info.st_mode & 0o222)
+    return not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or bool(info.st_mode & 0o222)
+
+
+@contextlib.contextmanager
+def exclusive(path):
+    if link(path):
+        raise ValueError("Unexpected lockfile link")
+    with path.open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            deadline = time.monotonic() + 480
+            handle.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except PermissionError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Base lock unavailable")
+                    time.sleep(1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield  # Closing the descriptor releases the lock on both platforms.
 
 
 def content(base):
@@ -48,9 +100,9 @@ def content(base):
 def check_entry(entry, lock):
     base = entry / "packages"
     path = entry / "receipt.json"
-    if any(p.is_symlink() or p.stat().st_mode & 0o222 for p in (entry, path, base)):
+    if any(unsealed(p) for p in (entry, path, base)):
         raise ValueError("Unsealed base")
-    if any(p.is_symlink() or p.stat().st_mode & 0o222 for p in base.rglob("*")):
+    if any(unsealed(p) for p in base.rglob("*")):
         raise ValueError("Writable file or link in shared base")
     receipt = frozen.read(path)
     if (
@@ -65,14 +117,12 @@ def check_entry(entry, lock):
 
 def publish(root, env, data, lock):
     """Serialize publication. No partial install is ever visible to a consumer."""
-    import fcntl
     import stack_runtime
 
     key = base_key(lock)
-    entry = root / key
-    with (root / (key + ".lock")).open("a") as guard:
-        fcntl.flock(guard, fcntl.LOCK_EX)
-        if entry.exists() or entry.is_symlink():
+    entry = entry_path(root, key)
+    with exclusive(root / (key + ".lock")):
+        if entry.exists() or link(entry):
             return check_entry(entry, lock), "reused"
         # A sealed directory cannot change parents on Linux (its ".." would change).
         with tempfile.TemporaryDirectory(dir=root) as tmp, tempfile.TemporaryDirectory(dir=root) as staging:
@@ -92,7 +142,10 @@ def publish(root, env, data, lock):
             }
             (stage / "receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
             for p in [*stage.rglob("*"), stage]:
-                p.chmod(stat.S_IMODE(p.stat().st_mode) & ~0o222)
+                if link(p):
+                    raise ValueError("Unexpected link in installed base")
+                if os.name != "nt" or not p.is_dir():
+                    p.chmod(stat.S_IMODE(p.stat().st_mode) & ~0o222)
             stage.rename(entry)
             return receipt, "installed"
 
@@ -121,14 +174,14 @@ def install(env, data, lock, part, house, report):
 
     key = base_key(lock)
     root = cache_root()
-    base = root / key / "packages"
+    base = entry_path(root, key) / "packages"
     if part == "base":
         receipt, action = publish(root, env, data, lock)
         attach(env, base)
         with (env / "pilot-app-id").open("x", encoding="ascii") as f:
             f.write(uuid.uuid4().hex)
         report.write_text(json.dumps({"receipt": receipt, "action": action}), encoding="utf-8")
-        print(f"Shared Halo base {key[:12]} {action} ({len(lock['base'])} packages)")
+        print(f"Shared {lock['device']} base {key[:12]} {action} ({len(lock['base'])} packages)")
     else:
         extras = {n: w for n, w in lock["wheels"].items() if n not in lock["base"]}
         house.mkdir()
@@ -155,7 +208,7 @@ def verify_proof(proof, lock):
 
 def finish(env, lock, report, probe):
     key = base_key(lock)
-    entry = cache_root() / key
+    entry = entry_path(cache_root(), key)
     base = entry / "packages"
     saved = frozen.read(report)
     receipt = check_entry(entry, lock)

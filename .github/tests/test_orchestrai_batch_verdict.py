@@ -267,6 +267,21 @@ class Workflows(unittest.TestCase):
         self.assertIn("needs.detect-and-trigger.outputs.unconfirmed", pick["env"]["FIRST_UNCONFIRMED"])
         self.assertIn('[ "$FIRST_UNCONFIRMED" = "true" ]', pick["run"])
 
+    def test_suite_defers_start_until_the_serial_job(self):
+        jobs = self.load("test-playbooks-orchestrai.yml")["jobs"]
+        setup = next(s for s in jobs["detect-and-trigger"]["steps"] if s.get("id") == "trigger")
+        self.assertIn("inputs.stack_mode != 'suite'", setup["if"])
+        job = jobs["test-batches"]
+        self.assertIn("inputs.stack_mode == 'suite' && 1", job["strategy"]["max-parallel"])
+        self.assertIs(job["strategy"]["fail-fast"], False)
+        serial = next(s for s in job["steps"] if s.get("id") == "serial")
+        self.assertEqual(serial["if"], "inputs.stack_mode == 'suite'")
+        self.assertEqual(serial["env"]["MACHINES_PER_HW_GROUP"], "1")
+        self.assertEqual(serial["env"]["ORCHESTRAI_PLAYBOOK_SHA"], "${{ github.sha }}")
+        self.assertEqual(serial["env"]["STACK_BATCH_ID"], "${{ matrix.batch_id }}")
+        pick = next(s for s in job["steps"] if s.get("id") == "pick")
+        self.assertIn("inputs.stack_layout != 'shared'", pick["if"])
+
     def test_every_verdict_step_reads_its_own_run_by_id(self):
         for name, first in (("test-playbooks-orchestrai.yml", "detect-and-trigger"),
                             ("orchestrai-pr-command.yml", "command")):
@@ -276,8 +291,14 @@ class Workflows(unittest.TestCase):
             self.assertIn("steps.trigger.outputs.unconfirmed", jobs[first]["outputs"]["unconfirmed"], name)
             resolve = next(s for s in job["steps"] if s.get("run", "").endswith("orchestrai_batch_verdict.py")
                            and "RETRY_OF" not in s["run"])
+            source = "needs.%s.outputs.run_ids" % first
+            if first == "detect-and-trigger":
+                source = "steps.serial.outputs.run_ids || " + source
+                wait = next(s for s in job["steps"] if s.get("id") == "wait")
+                self.assertEqual(wait["env"]["RUN_ID"], resolve["env"]["RUN_ID"])
+                self.assertIn("steps.serial.outputs.unconfirmed", resolve["env"]["START_UNCONFIRMED"])
             self.assertEqual(resolve["env"]["RUN_ID"],
-                             "${{ fromJson(needs.%s.outputs.run_ids || '{}')[matrix.batch_id] }}" % first)
+                             "${{ fromJson(%s || '{}')[matrix.batch_id] }}" % source)
             self.assertIn(f"needs.{first}.outputs.unconfirmed", resolve["env"]["START_UNCONFIRMED"])
         retry = next(s for s in self.load("test-playbooks-orchestrai.yml")["jobs"]["test-batches"]["steps"]
                      if s.get("id") == "retry_resolve")
@@ -287,7 +308,8 @@ class Workflows(unittest.TestCase):
         job = self.load("test-playbooks-orchestrai.yml")["jobs"]["test-batches"]
         cancels = [s for s in job["steps"] if "--cancel" in s.get("run", "")]
         step, retry = cancels
-        self.assertEqual(step["if"], "cancelled()")
+        self.assertEqual(step["if"], "cancelled() || (inputs.stack_mode == 'suite' && steps.wait.outcome != 'success')")
+        self.assertIn("steps.serial.outputs.run_ids", step["env"]["RUN_IDS"])
         # Nothing before it keeps working once the job is cancelled.
         before = job["steps"][:job["steps"].index(step)]
         self.assertFalse([s.get("name") for s in before if "always()" in str(s.get("if", ""))])

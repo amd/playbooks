@@ -162,10 +162,15 @@ def make_plan(batch, git_ref, cfg, machines_per_hw_group, repo, sha, rocm_index_
     groups = []
     for key in batch["playbooks"]:
         locale, pb_id = split_key(key)
+        ref = git_ref
+        if os.environ.get("STACK_MODE") == "suite":
+            import stack_suite
+            if stack_suite.shared(device, key):
+                ref = stack_suite.pilot.dispatch_id()
         variables = {
             "PLAYBOOK_REPO": repo,
             "PLAYBOOK_SHA": sha,
-            "PLAYBOOK_REF": git_ref,
+            "PLAYBOOK_REF": ref,
             "PLAYBOOK_ID": pb_id,
             "PLAYBOOK_PLATFORM": platform,
             # device_runs_as: playbooks run as another device's (same silicon).
@@ -818,6 +823,9 @@ def main():
     if os.environ.get("STACK_MODE") == "record":
         from stack_pilot import dispatch_id
         git_ref = dispatch_id()
+    elif os.environ.get("STACK_MODE") == "suite":
+        import stack_suite
+        batches = stack_suite.select_batch(batches)
 
     cfg_errs = validate_config(cfg, batches)
     if cfg_errs:
