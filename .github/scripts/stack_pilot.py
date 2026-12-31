@@ -193,6 +193,14 @@ def check_dispatch():
         raise ValueError("Only manual dispatch on the source repository is supported")
     if os.environ.get("GITHUB_SHA") != git("rev-parse", "HEAD"):
         raise ValueError("Source mismatch")
+    layout = os.environ.get("STACK_LAYOUT", "clean")
+    if layout not in ("clean", "shared") or (layout == "shared" and (
+        os.environ.get("PILOT_MODE") != "record"
+        or os.environ.get("GITHUB_REF") != "refs/heads/saman/stack-pilot"
+        or os.environ.get("PLATFORMS") != "linux"
+        or not set(os.environ.get("PLAYBOOK_INPUT", "").split(",")) <= set(BOOKS[:2])
+    )):
+        raise ValueError("Shared installs require the Linux PyTorch pilot on the trusted branch")
     if os.environ.get("PILOT_MODE") == "record":
         if os.environ.get("PLAYBOOK_REF_INPUT", "main") not in ("", "main", os.environ["GITHUB_SHA"]):
             raise ValueError("Record mode always tests the workflow commit")
@@ -223,7 +231,9 @@ def validate_scope(batches):
 
 
 def dispatch_id():
-    return f"stack-pilot/record/{os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}/{os.environ['STACK_SET']}"
+    prefix = f"stack-pilot/record/{os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}"
+    layout = "/shared" if os.environ.get("STACK_LAYOUT") == "shared" else ""
+    return f"{prefix}{layout}/{os.environ['STACK_SET']}"
 
 
 if __name__ == "__main__":
@@ -238,7 +248,7 @@ if __name__ == "__main__":
     if args.dispatch and os.environ.get("PILOT_MODE") == "record":
         import stack_frozen
 
-        doc = stack_frozen.plan(os.environ["STACK_SET"])
+        doc = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"))
         if not set(os.environ["PLAYBOOK_INPUT"].split(",")) <= {t["book"] for t in doc["targets"]}:
             raise ValueError("Requested playbook does not have a lock for this lane")
     else:

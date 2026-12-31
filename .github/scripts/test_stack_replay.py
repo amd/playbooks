@@ -79,7 +79,7 @@ class Replay(unittest.TestCase):
             lib = sites(base)
             module = lib / "pilot_base" / "__init__.py"
             digest = hashlib.sha256(module.read_bytes()).hexdigest()
-            # Probe .pth visibility only with disposable fixtures. Keep this mode out of live jobs.
+            # Also exercise a base installed in a complete venv.
             consumer = root / "consumer"
             venv.create(consumer, with_pip=True)
             local = sites(consumer)

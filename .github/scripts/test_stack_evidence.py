@@ -286,6 +286,58 @@ class PilotEvidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run([row])
 
+    def test_paired_gpu_observations_need_shared_install_evidence(self):
+        import stack_shared
+
+        plan = frozen.plan("current", "shared")
+        dispatch = self.dispatch + "/shared/current"
+        books = list(pilot.BOOKS[:2])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows = []
+            for i, target in enumerate(plan["targets"]):
+                book = target["book"]
+                _, lock = frozen.select(book, "linux", "current")
+                record = copy.deepcopy(self.record)
+                record.update(
+                    book=book, inputs=target["inputs"], dispatch=dispatch, lock=lock["digest"],
+                    steps=[[name, "pass"] for name in target["steps"]],
+                    wheels={k: v[1] for k, v in lock["wheels"].items()},
+                    run_id="run", execution_id=f"e{i}", attempt=1, native_pass=True, flaky=False,
+                    shared={
+                        "key": stack_shared.base_key(lock), "instance": "a" * 32, "content": "b" * 64,
+                        "app": str(i) * 32, "inherited": len(lock["base"]),
+                        "action": "installed" if i == 0 else "reused",
+                    },
+                )
+                record["runtime"].update(
+                    python=lock["python"],
+                    packages={**{k: v[0] for k, v in lock["wheels"].items()}, "pip": lock["pip"]},
+                )
+                folder = root / book
+                folder.mkdir()
+                (folder / "bom.json").write_text(json.dumps(record))
+                rows.append({
+                    "playbook": book, "arch": "halo", "platform": "linux", "outcome": "PASSED",
+                    "stack_verified": True, "attempt": 1, "flaky": False,
+                })
+            (root / "batch.json").write_text(json.dumps(rows))
+
+            def statuses():
+                result = stack_report.report(plan, books, "linux", dispatch, root)
+                self.assertFalse(result["promoted"])
+                return [r["status"] for r in result["entries"]]
+
+            self.assertEqual(statuses(), ["observed_pass"] * 2)
+            record["shared"]["instance"] = "c" * 32
+            (folder / "bom.json").write_text(json.dumps(record))
+            self.assertEqual(statuses(), ["unverified"] * 2)
+            del record["shared"]
+            (folder / "bom.json").write_text(json.dumps(record))
+            self.assertEqual(statuses(), ["unverified"] * 2)
+            with self.assertRaises(ValueError):
+                evidence.validate(record, plan, target, self.dispatch + "/current")
+
     def test_one_batch_and_exact_coverage(self):
         env = {"PLAYBOOK_INPUT": ",".join(pilot.BOOKS), "PLATFORMS": "linux"}
         batch = {"playbooks": list(pilot.BOOKS), "arch": "halo", "platform": "linux"}

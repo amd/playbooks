@@ -27,6 +27,7 @@ def report(plan, requested, platform, dispatch, root):
         rows.append({"playbook": missing, "arch": "halo", "platform": platform, "outcome": "MISSING"})
     entries = []
     executions = set()
+    runs = set()
     for row in rows:
         key = row["playbook"]
         if row["arch"] != "halo" or row["platform"] != platform or row.get("locale") or row.get("covered_by"):
@@ -55,10 +56,14 @@ def report(plan, requested, platform, dispatch, root):
             ):
                 raise ValueError("Missing or reused execution")
             executions.add(execution)
+            runs.add(raw["run_id"])
+            if "shared" in verified:
+                entry["shared"] = verified["shared"]
             runtime = verified["runtime"]
             if runtime:
                 packages = runtime["packages"]
                 entry.update(
+                    gpu_ok=runtime["gpu_ok"],
                     python=runtime["python"],
                     hip=runtime["hip"],
                     driver=runtime["driver"],
@@ -81,8 +86,14 @@ def report(plan, requested, platform, dispatch, root):
             ):
                 entry["status"] = "observed_pass"
         entries.append(entry)
+    if plan.get("layout") == "shared" and len(entries) > 1:
+        proofs = [e["shared"] for e in entries if "shared" in e]
+        if not confirmed_reuse(proofs, len(entries), runs):
+            for entry in entries:
+                entry.update(status="unverified", reason="shared_reuse_unproven")
     return {
         "schema": 1,
+        "layout": plan.get("layout", "clean"),
         "source": plan["commit"],
         "intent": plan["intent"],
         "dispatch": dispatch,
@@ -92,10 +103,21 @@ def report(plan, requested, platform, dispatch, root):
     }
 
 
+def confirmed_reuse(proofs, count, runs):
+    # A warm machine can have two hits. Two cold installs never prove reuse.
+    return (
+        len(runs) == 1
+        and len(proofs) == count
+        and len({(p["key"], p["instance"], p["content"]) for p in proofs}) == 1
+        and len({p["app"] for p in proofs}) == count
+        and sum(p["action"] == "installed" for p in proofs) <= 1
+    )
+
+
 def main():
     import stack_frozen
 
-    plan = stack_frozen.plan(os.environ["STACK_SET"])
+    plan = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"))
     if os.environ["GITHUB_SHA"] != plan["commit"]:
         raise ValueError("Collector source changed")
     result = report(
@@ -108,8 +130,8 @@ def main():
     Path("stack-report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as f:
         print("### Halo pilot observations\n", file=f)
-        print("| Playbook | OS | Status | PyTorch | HIP | Transformers |", file=f)
-        print("|---|---|---|---|---|---|", file=f)
+        print("| Playbook | OS | Status | Base | PyTorch | HIP | Transformers |", file=f)
+        print("|---|---|---|---|---|---|---|", file=f)
         for entry in result["entries"]:
             versions = entry.get("versions", {})
             print(
@@ -119,6 +141,7 @@ def main():
                         entry["playbook"],
                         entry["os"],
                         entry["status"],
+                        entry.get("shared", {}).get("action", "unverified" if result["layout"] == "shared" else "clean"),
                         versions.get("torch", "—"),
                         entry.get("hip", "—"),
                         versions.get("transformers", "—"),

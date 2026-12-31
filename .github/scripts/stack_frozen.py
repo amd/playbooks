@@ -174,16 +174,23 @@ def select(book, system, lane, lock=None):
     }
 
 
-def bind(target, lock):
+def bind(target, lock, layout="clean"):
+    if layout == "shared":
+        import stack_shared
+
+        stack_shared.base_key(lock)
+    elif layout != "clean":
+        raise ValueError("Unknown installation layout")
     source = pilot.git(
         "ls-tree",
         "-r",
         "HEAD",
         "--",
-        *[".github/scripts/stack_" + k + ".py" for k in ("frozen", "resolve", "legacy", "replay")],
+        *[".github/scripts/stack_" + k + ".py" for k in ("frozen", "resolve", "legacy", "replay", "shared", "install")],
     )
     commands = [
         f"python ../../../../.github/scripts/stack_frozen.py install {target['book']} {target['os']} {lock['lane']} {part}"
+        + (" --shared" if layout == "shared" else "")
         for part in ("base", "extras")
     ]
     return {
@@ -196,14 +203,16 @@ def bind(target, lock):
     }
 
 
-def plan(lane):
+def plan(lane, layout="clean"):
     data, _ = select(pilot.BOOKS[0], "linux", lane)
     doc = pilot.plan(data)
     doc["lane"] = lane
+    doc["layout"] = layout
     doc["targets"] = [
-        bind(t, select(t["book"], t["os"], lane)[1])
+        bind(t, select(t["book"], t["os"], lane)[1], layout)
         for t in doc["targets"]
-        if lane == "current" or t["profile"] == "shared"
+        if (lane == "current" or t["profile"] == "shared")
+        and (layout != "shared" or (t["os"] == "linux" and t["profile"] == "shared"))
     ]
     return doc
 
@@ -268,7 +277,7 @@ def create_linux_venv(data, lock, root):
     print(f"Created isolated venv with Python {seed[0]} and pip {seed[1]}")
 
 
-def install(data, lock, part, house, report):
+def install(data, lock, part, house, report, *, shared=False):
     import stack_replay as replay
 
     if (
@@ -282,6 +291,11 @@ def install(data, lock, part, house, report):
             f"got {platform.system()} {sys.implementation.cache_tag} {platform.python_version()} "
             f"(venv={sys.prefix != sys.base_prefix})"
         )
+    if shared:
+        import stack_shared
+
+        stack_shared.install(Path(sys.prefix), data, lock, part, house, report)
+        return
     if part == "base":
         house.mkdir(exist_ok=True)
         prepare(data, lock, house)
@@ -311,6 +325,7 @@ def main():
     stage.add_argument("system", choices=pilot.PLATFORMS)
     stage.add_argument("lane", choices=LANES)
     stage.add_argument("part", choices=("base", "extras"))
+    stage.add_argument("--shared", action="store_true")
     stage.add_argument("--report", type=Path, required=True)
     stage.add_argument("--wheelhouse", type=Path, help="Reusable scratch directory for hosted replay checks")
     args = parser.parse_args()
@@ -323,7 +338,7 @@ def main():
         return
     data, lock = select(args.book, args.system, args.lane)
     house = args.wheelhouse or Path(sys.prefix) / "pilot-wheels"
-    install(data, lock, args.part, house, args.report)
+    install(data, lock, args.part, house, args.report, shared=args.shared)
 
 
 if __name__ == "__main__":

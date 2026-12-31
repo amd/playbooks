@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 
-def inspect():
+def inspect(base=None):
     packages = {}
     git = {}
     duplicates = set()
@@ -70,8 +70,9 @@ def inspect():
     try:
         import torch
 
-        if not Path(torch.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
-            raise ValueError("torch imported from outside the isolated venv")
+        origin = base or Path(sys.prefix)
+        if not Path(torch.__file__).resolve().is_relative_to(origin.resolve()):
+            raise ValueError("torch imported from outside the selected installation")
         result["hip"] = torch.version.hip or ""
         if result["hip"] and torch.cuda.is_available():
             result["gfx"] = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
@@ -83,4 +84,5 @@ def inspect():
 
 
 if __name__ == "__main__":
-    print(json.dumps(inspect(), separators=(",", ":")))
+    base = Path(sys.argv[1]) if len(sys.argv) == 2 else None
+    print(json.dumps(inspect(base), separators=(",", ":")))

@@ -64,6 +64,11 @@ on:
           - resolve
           - replay
           - record
+      stack_layout:
+        description: 'Record mode only. Share a verified base between the two PyTorch playbooks on Halo Linux.'
+        type: choice
+        default: clean
+        options: [clean, shared]
       stack_set:
         description: 'Draft wheel set for record mode only. Unsloth uses current.'
         type: choice
@@ -125,6 +130,7 @@ permissions:
   contents: read
 
 env:
+  STACK_LAYOUT: ${{ inputs.stack_layout || 'clean' }}
   STACK_SET: ${{ inputs.stack_set || 'current' }}
 
 # Don't pile up runs on the shared hardware fleet: one run per ref, and cancel
@@ -219,6 +225,12 @@ jobs:
 
       - name: Install deps
         run: pip install --quiet pyyaml
+
+      - name: Reject shared layout outside hardware record mode
+        if: inputs.stack_layout == 'shared' && inputs.stack_mode != 'record'
+        run: |
+          echo "::error::Shared layout requires stack_mode=record"
+          exit 1
 
       - name: Check OrchestrAI is configured
         id: gate
@@ -569,7 +581,7 @@ jobs:
       # never reserve hardware for a new run.
       - name: Pick playbooks to retry
         id: pick
-        if: '!cancelled() && vars.ORCHESTRAI_RETRY_NOT_RUN != ''false'''
+        if: "!cancelled() && inputs.stack_layout != 'shared' && vars.ORCHESTRAI_RETRY_NOT_RUN != 'false'"
         env:
           BATCHES: ${{ needs.detect-and-trigger.outputs.batches }}
           BATCH_ID: ${{ matrix.batch_id }}

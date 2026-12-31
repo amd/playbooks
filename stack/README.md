@@ -49,9 +49,10 @@ wheel by SHA-256, sets `ROCM_SDK_TARGET_FAMILY=gfx1151`, builds offline after
 fetching those inputs and checks wheel metadata. Each hosted OS builds twice
 and compares within that OS. The offline test installs small synthetic wheels,
 checks a bad hash, exercises a shared module via a .pth file, rejects a
-conflicting dependency and checks the original module is unchanged. Live
-jobs use independent venvs. The shared-environment experiment does not
-establish GPU reuse, read-only system ACLs, or speedups.
+conflicting dependency and checks the original module is unchanged. The
+Linux integration test also checks a second app venv, one base installation,
+package origins and rejection of a modified base. Hardware evidence and
+elapsed-time savings require separate measurement.
 
 ## Install the actual packages without lab access
 
@@ -117,6 +118,41 @@ The exporter recomputes the compatibility report and base hashes. A new
 base dependency needs an explicit review of the shared package membership.
 No task in this workflow commits or promotes the resulting file.
 
+## Share ROCm and PyTorch on Halo Linux
+
+For a manual **Test Playbooks (OrchestrAI)** dispatch on `saman/stack-pilot`,
+select `stack_mode=record`, `stack_set=current`, `stack_layout=shared`,
+`playbook_id=pytorch-rocm-llms,pytorch-finetuning`, `device=halo`,
+`platform=linux`, English (empty locale), API reporting and one machine.
+The exact pair fits one 128 GB batch. This mode disables the controller's
+automatic retry. A single compatible ID can also use the cache.
+
+1. The first consumer on a cold machine installs the 23 locked base wheels
+   into one private, read-only site-packages directory. Its key covers the
+   interpreter, pip, target and every base wheel version and SHA-256. A file
+   lock serializes creation and a rename publishes the finished directory.
+   A new PyTorch build gets a new directory. An app-only change reuses the base.
+2. Each playbook still gets its own pinned Python and fresh venv. A local
+   `.pth` processes the base's site directory, including ROCm bootstrap.
+   Only the application wheels go into that venv (31 for inference, 48 for
+   fine-tuning in the current Linux lock). No system packages are inherited.
+3. A cache hit verifies the install receipt and tree hashes before attachment.
+   The runner checks all package locations, versions and dependencies before
+   the workload, then rechecks origins and base content at the end. The GPU
+   probe requires torch to load from the base. The paired report requires
+   the same base instance and content, distinct app environments, and at
+   least one reuse in the same native run. Two matching cold installs fail.
+4. The cache lives in `~/.cache/amd-playbooks-halo` on the trusted runner.
+   A reimaged machine starts cold. Read-only flags and a local receipt detect
+   drift but cannot protect against a malicious process with the same UID.
+   Keep this opt-in pilot on trusted runners. A damaged entry fails closed.
+   No entry is repaired, evicted or promoted by the workflow.
+
+Use the default `stack_layout=clean` for full independent installations,
+Windows, Unsloth (ROCm 7.14), and release checks. The shared marker adds
+`/shared/` before the lane in the dispatch ID. Shared observations can be
+replayed in a clean venv and cannot satisfy the clean candidate gate.
+
 ## Record an observation
 
 The default mode is `off`. On a trusted ref use `record`, `device=halo`,
@@ -128,7 +164,7 @@ uses its own commit. A plan cannot allocate a machine. Record mode cannot open
 issues. No scheduled run or PR uses the pilot.
 
 1. The controller rejects an empty or different batch. The runner rejects a
-   pre-existing venv. Each playbook installs its own packages. Host software
+   pre-existing venv. By default each playbook installs its own packages. Host software
    and provisioning are managed separately. The probe checks venv isolation,
    the torch import location, HIP, a GPU operation, driver and pip consistency.
 2. Each execution emits a bounded, checksummed record in its job output.

@@ -100,6 +100,13 @@ def validate(record, plan, target, dispatch):
         data = pilot.intent()
     if any(record.get(key) != value for key, value in expected.items()):
         raise ValueError("Evidence is for another target, source, attempt or stack")
+    shared = plan.get("layout") == "shared"
+    if shared != ("/shared/" in dispatch) or (not shared and "shared" in record):
+        raise ValueError("Mismatched installation layout")
+    if shared and "shared" in record:
+        import stack_shared
+
+        expected["shared"] = stack_shared.verify_proof(record["shared"], lock)
     statuses = record["steps"]
     if (
         [s[0] for s in statuses] != target["steps"]
@@ -114,7 +121,8 @@ def validate(record, plan, target, dispatch):
     profile = data["profiles"][target["profile"]]
     pkgs = runtime.get("packages", {})
     complete = (
-        all(s[1] == "pass" for s in statuses)
+        (not shared or "shared" in expected)
+        and all(s[1] == "pass" for s in statuses)
         and bool(runtime)
         and runtime["os"] == target["os"]
         and runtime["venv"]
@@ -192,7 +200,7 @@ def collect(run, test, plan, target, dispatch):
 def save(directory, key, batch, verdict):
     import stack_frozen
 
-    plan = stack_frozen.plan(os.environ["STACK_SET"])
+    plan = stack_frozen.plan(os.environ["STACK_SET"], os.environ.get("STACK_LAYOUT", "clean"))
     if batch["arch"] != "halo" or len(verdict.tests) != 1 or plan["commit"] != os.environ["GITHUB_SHA"]:
         raise ValueError("Missing or ambiguous execution")
     (target,) = [t for t in plan["targets"] if t["book"] == key and t["os"] == batch["platform"]]

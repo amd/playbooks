@@ -42,7 +42,7 @@ class Recording:
         ref = os.environ["PLAYBOOK_REF"]
         commit = pilot.git("rev-parse", "HEAD")
         if (
-            not re.fullmatch(r"stack-pilot/record/[0-9]+/[0-9]+/(current|candidate)", ref)
+            not re.fullmatch(r"stack-pilot/record/[0-9]+/[0-9]+/(shared/)?(current|candidate)", ref)
             or os.environ.get("PLAYBOOK_REPO", "").removesuffix(".git") != pilot.SOURCE
             or os.environ.get("PLAYBOOK_SHA") != commit
             or device != "halo"
@@ -52,7 +52,9 @@ class Recording:
             raise ValueError("Wrong pilot source, OS, locale or device")
         data, lock = frozen.select(book, platform, ref.split("/")[-1])
         pilot.render(data, book, platform, tests)
-        target = frozen.bind(pilot.describe(data, book, platform, tests, path.resolve()), lock)
+        layout = "shared" if "/shared/" in ref else "clean"
+        self.shared_lock = lock if layout == "shared" else None
+        target = frozen.bind(pilot.describe(data, book, platform, tests, path.resolve()), lock, layout)
         self.record = {
             "schema": 1,
             "commit": commit,
@@ -95,7 +97,7 @@ class Recording:
 
     def probe(self, *args):
         return subprocess.run(
-            [str(self.python), "-I", *args],
+            [str(self.python), "-I", "-B", *args],
             env={**os.environ, **self.env},
             capture_output=True,
             timeout=120,
@@ -111,9 +113,25 @@ class Recording:
         }
         try:
             if self.python.is_file():
-                out = self.probe(str(Path(__file__).with_name("stack_probe.py")))
+                args = [str(Path(__file__).with_name("stack_probe.py"))]
+                reports = self.reports
+                if self.shared_lock:
+                    import stack_shared
+
+                    base, hashes, proof = stack_shared.finish(
+                        self.venv, self.shared_lock, reports[0], self.probe
+                    )
+                    args.append(str(base))
+                    reports = reports[1:]
+                    record["shared"] = proof
+                    record["wheels"] = hashes
+                out = self.probe(*args)
                 record["runtime"] = evidence.project(json.loads(out.splitlines()[-1]))
-                record["wheels"] = wheel_hashes(self.reports, record["runtime"]["packages"])
+                local = wheel_hashes(reports, record["runtime"]["packages"])
+                if local.keys() & record["wheels"].keys():
+                    record["runtime"] = {}
+                    raise ValueError("Application installed a base package")
+                record["wheels"].update(local)
         except (ValueError, KeyError, IndexError, OSError, subprocess.SubprocessError) as exc:
             print("Stack evidence incomplete:", type(exc).__name__)
         finally:

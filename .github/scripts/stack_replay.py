@@ -157,7 +157,7 @@ def main():
     import stack_frozen
 
     lane = opts.dispatch.split("/")[-1]
-    plan = stack_frozen.plan(lane)
+    plan = stack_frozen.plan(lane, "shared" if "/shared/" in opts.dispatch else "clean")
     lock = draft(bom, plan, opts.dispatch)
     result = {"draft": lock, "digest": pilot.digest(lock), "promoted": False}
     if opts.venv:
